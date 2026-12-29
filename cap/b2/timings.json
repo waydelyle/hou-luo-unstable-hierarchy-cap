@@ -1,0 +1,26 @@
+{
+  "proof": {
+    "mesh": 0.05385149992071092,
+    "constants": 0.04989720892626792,
+    "center": 18.110487874946557,
+    "margins": 0.05912591703236103,
+    "matrix": 241.06102762499359,
+    "bounds": 9.569547291961499,
+    "radius": 0.06410108297131956,
+    "verifier": 0.08952024998143315
+  },
+  "proof_seconds": 269.05755875073373,
+  "replay": {
+    "bounds": 10.583434458007105,
+    "radius": 0.05985345796216279,
+    "verifier": 0.0756264579249546
+  },
+  "replay_seconds": 10.718914373894222,
+  "sha256": {
+    "b2/matrix_bounds.json": "ff4ff3cf5f38c4b6dc1007a8c86d4a3cfa1c3fde42cf85176a150dc75114ccef",
+    "b2/matrix_envelopes.json": "d2b210c22dd07fc577968e93fc6be846bd35662cabe335805f6450cb72c0d420",
+    "b2_cap_certificate.json": "f6c616d5a5ee9e104bfdcb80c4781deef59f4758cfc30923ff8e7f4d2db8e88b"
+  },
+  "identical": true,
+  "passed": true
+}

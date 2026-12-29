@@ -1,0 +1,42 @@
+{
+ "branch": "B2",
+ "banach_space": "L^infinity(R, ds) with norm ess sup |W(s)|/omega(s), omega=exp(s)/(1+4 exp(2s))^(5/8)",
+ "Y0": "0.0000000000005390138728380881573803",
+ "Z0": "0.000000000000000000000000000000000010737070865801",
+ "Z1_components": {
+  "Z1_finite": "0.007015352527012584217599",
+  "Z1_truncation_tail": "0.135665226162091727354076",
+  "Z1_exterior_or_weight_tail": "0.000187481671641936584428",
+  "Z1_nonlocal_hilbert": "0.095785730277463632353116"
+ },
+ "Z1_total": "0.2386537906382098805094",
+ "Z2": "889174.165521694394876",
+ "r0": "0.0000000000014159494490421767",
+ "r_star": "1e-7",
+ "c_enclosure": [
+  "2.28676484224652806459668",
+  "2.28676484225491916270164"
+ ],
+ "domain_invariants": {
+  "inf_V_lower": "0.087991719538157063921",
+  "lambda_lower": "0.286764545944308486614",
+  "inverse_c_minus_beta_lower": "0.187298952629198168328",
+  "r0_le_r_star": true
+ },
+ "rigorous_flags": {
+  "directed_rounding_used": true,
+  "no_unbounded_tail_dropped": true,
+  "hilbert_operator_rigorously_bounded": true,
+  "origin_singularity_rigorously_handled": true,
+  "far_field_tail_rigorously_bounded": true,
+  "whole_line_R_not_just_periodic_box": true
+ },
+ "p_r0_upper": "-0.0000000000005390120901213848296252",
+ "contraction_upper": "0.238655049663879653491",
+ "c_width_upper": "0.0000000000083910981049602",
+ "Z2_validated_radius": "1e-6",
+ "N": 1120,
+ "p_r_star_upper": "-0.0000000672423402670892299121426195",
+ "contraction_r_star_upper": "0.327571207190379319999",
+ "uniqueness_ball_verified": true
+}

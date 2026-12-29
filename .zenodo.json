@@ -1,0 +1,20 @@
+{
+  "title": "Six Whole-Line Computer-Assisted Proofs for the 1D Hou-Luo Unstable Self-Similar Blow-Up Hierarchy (B1, B2, B3 and Morse Index >= 2)",
+  "upload_type": "dataset",
+  "description": "Rigorous whole-line R flint.arb interval-arithmetic computer-assisted proofs establishing linear instability and algebraic simplicity of B1 (Morse index >= 1), existence, C-infinity smoothness, positivity, and local uniqueness of unstable self-similar blow-up profiles B2 and B3, double linear instability of B2 (Morse index >= 2), and linear instability of B3 (Morse index >= 1) for the 1D Hou-Luo model, together with independent physical-space ODE, symbolic, and clean-room verifiers.",
+  "creators": [
+    {
+      "name": "Lyle, Wayde",
+      "affiliation": "Independent (Isle of Man)"
+    }
+  ],
+  "license": "MIT",
+  "keywords": [
+    "Hou-Luo model",
+    "self-similar blow-up",
+    "unstable singularities",
+    "computer-assisted proof",
+    "interval arithmetic",
+    "Morse index"
+  ]
+}

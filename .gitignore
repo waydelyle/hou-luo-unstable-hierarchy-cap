@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+
+# Large derived binary matrix caches (50 MB to 197 MB each; exceed GitHub's 100 MB limit).
+# Rebuilt deterministically via `cd cap && ./prove_all.sh` and verified against cap/SHA256SUMS.derived.
+cap/*/matrix_data.json
