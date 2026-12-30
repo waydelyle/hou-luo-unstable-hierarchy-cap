@@ -2,7 +2,7 @@
 
 **Computer-assisted existence of three profiles and linear instability of each of them**
 
-**How to read this document.** Sections 1 and 2 state the results. Sections 3 to 9 prove everything analytic. The remaining input is a finite list of numerical inequalities (Section 10), proved by the `flint.arb` ball arithmetic programs named there. Section 11 combines them. Section 12 summarizes independent verification checks, and Section 13 states explicitly what is not claimed.
+**How to read this document.** Sections 1 and 2 state the results. Sections 3 to 9 prove everything analytic. The remaining input is a finite list of numerical inequalities (Section 10), proved by the `flint.arb` ball arithmetic programs named there. Section 11 combines them. Section 12 summarizes complementary verification checks, and Section 13 states explicitly what is not claimed. Prior work is described in Section 1.6, and references are listed at the end.
 
 ---
 
@@ -70,6 +70,17 @@ An eigenvalue $\mu$ is **algebraically simple in** $\mathcal E$ if its eigenspac
 | $c$ | $(W_X,\Theta_X)$, velocity not anchored | translation in $x$ (opposite parity) |
 
 $\operatorname{ind}(B)$ denotes the number of eigenvalues of $\mathcal L_{W^*}$ in $\mathcal E$ with $\operatorname{Re}\mu>0$, counted with algebraic multiplicity, other than the five values in the table. This is the Morse index of non-symmetry unstable modes.
+
+### 1.6 Prior work
+
+Finite-time blow-up from smooth data for the Hou-Luo model was proved in [1]. Asymptotically self-similar blow-up, with reference exponent $2.99870$ within $6\cdot10^{-5}$ (called $B_0$ in this repository), was proved with computer assistance in [2]. Existence of smooth exact self-similar profiles was proved in [3], without locating the unstable branches studied here. Unstable self-similar solutions of three other model families (CCF, IPM and Boussinesq) were computed numerically in [4].
+
+Two earlier releases by the author are used and have different status.
+
+- **Numerical precursor [5].** It computes the branches $B_1$ to $B_8$ and their approximate growth rates. It contains no existence or spectral proof. The branches and approximate eigenvalues considered here were first found there.
+- **Rigorous $B_1$ companion [6].** It is a computer-assisted proof of existence, smoothness, positivity and local uniqueness of $B_1$. The $B_1$ part of Theorem 2 is imported from it. It leaves the unstable eigenvalue of $B_1$ numerical.
+
+What is new here is the certification of the profiles $B_2$ and $B_3$ and of the four eigenvalues in Theorems 1, 3 and 4.
 
 ---
 
@@ -176,9 +187,9 @@ $$A=I+B\Pi T_0,\qquad E_0=I-B(I-M).$$
 
 **Proposition 5.** Let $F(f)=f-\Gamma(f)$ on the closed ball $\bar B(\bar f,r_*)\subset\mathbf Y$, with $\Gamma$ continuously differentiable. Suppose that for all $f$ in the ball
 $$\|AF(\bar f)\|\le Y_0,\qquad \|I-A(I-D\Gamma(\bar f))\|\le Z_0+Z_1,\qquad \|A(D\Gamma(f)-D\Gamma(\bar f))\|\le Z_2\|f-\bar f\| .$$
-If $0<r_0\le r_*$ and $p(r_0)=Y_0+(Z_0+Z_1-1)r_0+Z_2r_0^2<0$, then $F$ has exactly one zero $f^*$ in $\bar B(\bar f,r_0)$, and $I-D\Gamma(f^*)$ is invertible. If $\rho\le r_*$ and $Z_0+Z_1+Z_2\rho<1$, then $f^*$ is the only zero in $\bar B(\bar f,\rho)$.
+If $0<r_0\le r_*$ and $p(r_0)=Y_0+(Z_0+Z_1-1)r_0+Z_2r_0^2<0$, then $F$ has exactly one zero $f^*$ in $\bar B(\bar f,r_0)$, and $I-D\Gamma(f^*)$ is invertible. If $r_0\le\rho\le r_*$ and $Z_0+Z_1+Z_2\rho<1$, then $f^*$ is the only zero in $\bar B(\bar f,\rho)$. For $\rho<r_0$ the last inequality alone gives at most one zero in $\bar B(\bar f,\rho)$, and does not assert that $f^*$ lies there.
 
-*Proof.* $N(f)=f-AF(f)$ has $\|DN(f)\|\le Z_0+Z_1+Z_2\|f-\bar f\|$. By $p(r_0)<0$ it maps the $r_0$ ball into itself and contracts, since $Z_0+Z_1+Z_2r_0<1$. So $AF$ has one zero there. The bound $\|I-A(I-D\Gamma(\bar f))\|<1$ makes $A$ surjective. $A$ is the identity plus a finite rank operator, hence Fredholm of index $0$, so $A$ is bijective and $F(f^*)=0$. Next, $\|I-A(I-D\Gamma(f^*))\|<1$ and the bijectivity of $A$ give the invertibility. The last claim follows because $N$ is a contraction on the convex ball of radius $\rho$. $\square$
+*Proof.* $N(f)=f-AF(f)$ has $\|DN(f)\|\le Z_0+Z_1+Z_2\|f-\bar f\|$. By $p(r_0)<0$ it maps the $r_0$ ball into itself and contracts, since $Z_0+Z_1+Z_2r_0<1$. So $AF$ has one zero there. The bound $\|I-A(I-D\Gamma(\bar f))\|<1$ makes $A$ surjective. $A$ is the identity plus a finite rank operator, hence Fredholm of index $0$, so $A$ is bijective and $F(f^*)=0$. Next, $\|I-A(I-D\Gamma(f^*))\|<1$ and the bijectivity of $A$ give the invertibility. For the last claims, zeros of $F$ are fixed points of $N$, and $N$ is Lipschitz with constant less than $1$ on the convex ball of radius $\rho$, so that ball contains at most one zero. If $\rho\ge r_0$, it contains $\bar B(\bar f,r_0)$ and hence $f^*$. $\square$
 
 $T_0$ is $D\Gamma$ at the center. For eigenpairs $T_0=D_f\mathcal G(\bar f;\bar W)$ while $\Gamma=\mathcal G(\cdot;W^*)$. The difference is an additional part of $Z_1$ (Section 8).
 
@@ -200,7 +211,7 @@ $$m'=\frac{\nu Z}{V^2}-\frac{a}{V^2}v_D,\qquad
 $$Vy'+\mu y=-\frac{av}V-\nu z,\qquad Vg_h'+(1+\mu)g_h=(a-\mu)\frac PVy-\nu\Big(\frac PVz+\mathcal G\Big)-\frac{2Q-W}Vv .$$
 Because $VT'+T=(a-\mu)P/V$, one has $V(Ty)'+(1+\mu)Ty=(a-\mu)\frac PVy+T(Vy'+\mu y)$. Subtract, then insert $v=v_D-\nu/2$ and $V=a/2+Z$. (ii) is the same computation for (4.1), with $m'=\nu/V-a(v+\nu)/V^2$. $\square$
 
-Both systems have the form of a scalar transport equation with positive damping. Every coefficient is enclosed on short cells. A solution on a cell stays in the convex hull of its initial interval and its end interval. Exact limits at the origin are
+The $y$ and $\delta$ equations in (6.1) and the $\delta$ equation in (6.2) are scalar transport equations $x'=-r(x-\hat x)$ with positive damping $r$ and target $\hat x$. On each short cell, $r$ and $\hat x$ are enclosed by intervals valid on the whole cell. With $E$ enclosing $\exp(-\int r)$ over the cell, the end interval is $E\,x_{\mathrm{in}}+(1-E)\,\hat x$, computed with these whole-cell coefficient ranges and not with coefficient values at the endpoint. Every intermediate value then lies in the convex hull of the initial interval and this end interval. The $m$ equation in (6.2) has no damping and is treated separately, by an additive update: the end interval is the initial interval plus the cell length times the whole-cell range of $m'$, and the same hull contains all intermediate values. Exact limits at the origin are
 $$\gamma(-\infty)=\frac{4(c+\mu)}{c(c+2\mu)},\qquad \frac{g_h}X(-\infty)=-\frac{4\nu}{(c+2\mu)^2},\qquad \frac{DG[h]}{X}(-\infty)=-\frac{4\nu}{c^2}. \tag{6.3}$$
 
 **Lemma 7 (interpolation error).** Let $F$ denote $g_h$ or $DG[h]$. Then $F_X=R-c_bv$ with $c_b=(2q-w)/V^2$ (for profiles, $w$ is replaced by $g$ and $v$ by $v+\nu$, which has the same oscillation), where $R$ is linear in $(y,\delta,\nu)$ or $(m,\delta,\nu)$. Set $S=R'-c_b'v$, which by (6.1) or (6.2) contains no derivative of $v$. On a panel of physical width $\Delta X$ and logarithmic width $H$, at fractional position $t\in[0,1]$,
@@ -321,8 +332,8 @@ $\bar W$, $\bar f$ and $\bar z$ are piecewise polynomials in $X$ on cells of log
 $$|V-\hat V|\le\mathrm{Lob}\cdot(\text{nodal error})+(1+\mathrm{Lob})\cdot\texttt{jump}\cdot k(U+64+2).$$
 
 **Slope of the velocity.** Section 6 needs $\bar V'$, the derivative at the numerical center only. For $0<\eta<$ half a cell,
-$$|\bar V'-\hat V'|\le\frac{2\|\bar V-\hat V\|_\infty}\eta+\|\bar W'\|_\infty M_K(\eta)+\eta\,\|\hat V''\|_\infty ,\qquad \eta=10^{-10}, \tag{10.1}$$
-by a one-sided secant inside the cell, since $\bar V'=K*\bar W'$. In `cap/eigen_audit.py`, an additional nonnegative correction (including both the interior residual `max_rw` and the `Pbar - Phat` mismatch term) is added to the right side of (10.1), so the exported `Vs_error` simultaneously encloses both $|\bar V'-\hat V'|$ and $|V^{*\prime}-\hat V'|$.
+$$|\bar V'-\hat V'|\le\frac{2\|\bar V-\hat V\|_\infty}\eta+\|\bar W'\|_\infty M_K(\eta)+\eta\,\|\hat V''\|_\infty , \tag{10.1}$$
+by a one-sided secant inside the cell, since $\bar V'=K*\bar W'$. The profile proofs of $B_2$ and $B_3$ use $\eta=10^{-9}$ (`cap/profile/bounds.py`). The eigenpair proofs use $\eta=10^{-10}$ (`bounds.py` or `bounds_local.py` in the `cap/eigen_*` directories). For the eigenpairs, in `cap/eigen_audit.py`, an additional nonnegative correction (including both the interior residual `max_rw` and the `Pbar - Phat` mismatch term) is added to the right side of (10.1), so the exported `Vs_error` simultaneously bounds both $|\bar V'-\hat V'|$ and $|V^{*\prime}-\hat V'|$. For $\lambda_1(B_3)$ the correction is refined in `cap/eigen_b3_1/bonus_slope.py`, which bounds the profile variation cell by cell and uses the smaller of the cellwise and global bounds. The secant length is unchanged there.
 
 **Residuals.** The defects of (4.1) or (4.2) are enclosed as polynomials on each cell. The comparison principle converts them to $\|\bar F\|$, with damping at least $(1+\mu)/V-\beta$ or $1/V-\beta$. The ramp and both rays are included.
 
@@ -372,6 +383,8 @@ The bound $Z_2$ holds on the ball of radius $10^{-6}$. The certified uniqueness 
 | $Z_0+Z_1+Z_2r_*<$ | 0.10821 | 0.13680 | 0.75723 | 0.57346 |
 | Half width of $\lambda$ | $Lr_0$ | $Lr_0$ | $r_0/512$ | $Lr_0$ |
 
+For $\lambda_1(B_3)$ the certificate stores $r_*=0.000009999999999999999998<10^{-5}$, and its $Z_2$ is validated on the ball of radius $10^{-5}$. The table and Theorem 4 use the smaller value $9.999999\cdot10^{-6}$, at which the displayed bounds also hold.
+
 The profile radii are those of 10.2: $1.3\cdot10^{-16}$, $1.41595\cdot10^{-12}\le1.416\cdot10^{-12}$, and $6.33277\cdot10^{-11}\le6.333\cdot10^{-11}$. For $B_3$ the profile ball is certified in $\|\cdot\|_\alpha$, and $\|\cdot\|\le\|\cdot\|_\alpha$ because $\alpha\le1$, so it lies in the $\mathbf X$ ball of radius $r_p$ used here.
 
 ### 10.4 Separation from the symmetry values
@@ -387,7 +400,7 @@ Lower bounds of $|\lambda-\cdot|$ over the whole enclosures of $\lambda$ and $c$
 
 ### 10.5 Programs
 
-Profiles: the companion $B_1$ existence proof (`cap/b1/`) and `cap/profile/` ($B_2$, $B_3$). Eigenpairs: `cap/eigen_b1/`, `cap/eigen_b2_1/`, `cap/eigen_b2_2/`, `cap/eigen_b3_1/`, executed by `cap/prove_all.sh`, where `eigen_b2_2` uses the files with suffix `_local`, `transport_moment.py`, and `local.py`. The matrices $B$ enter through exact binary mantissas and exponents. The standalone certificate verifier `verification/verify_certificates.py` rechecks the exported decimals, symmetry bounds, and final radii polynomial only; it does not prove the entries of the tables.
+Profiles: the companion $B_1$ existence proof (`cap/b1/`) and `cap/profile/` ($B_2$, $B_3$). Eigenpairs: `cap/eigen_b1/`, `cap/eigen_b2_1/`, `cap/eigen_b2_2/`, `cap/eigen_b3_1/`, executed by `cap/prove_all.sh`, where `eigen_b2_2` uses the files with suffix `_local`, `transport_moment.py`, and `local.py`. The matrices $B$ enter through exact binary mantissas and exponents. The standalone certificate verifier `verification/verify_certificates.py` rechecks the exported decimals, the core radii polynomial at $r_0$, and the inclusion of each real eigenvalue interval in $(0,1)$. It does not recheck the polynomial at $r_*$ or the gaps in 10.4. All five gap checks for each eigenvalue are made by the clean-room verifier `verification/cleanroom_verify.py` and by the production check `extra_checks` in `cap/run.py`, which `cap/checks.py` applies to all certificates. `verification/independent_ode_eigen_check.py` repeats them. None of these scripts proves the entries of tables 10.2 and 10.3, which come from the production programs.
 
 ---
 
@@ -435,11 +448,11 @@ By Lemma 10 the condition on $\Phi$ in (1.4) may be dropped from the statement.
 
 ### 11.4 Proof of Theorem 2
 
-The table 10.2 and Proposition 5, with $\Gamma=G$, give a zero $W_j^*$ of $W-G(W)$, unique in the $r_0$ ball. For $B_3$ use $\mathbf Y=\mathbf X_\alpha$ and $A_*$. The $10^{-6}$ ball lies in the domain of Lemma 2 by the certified lower bounds of $V$, $a$ and $1/c-\beta$. For $B_3$ note that $\|h\|\le\|h\|_\alpha$. Lemma 2 gives the equations and positivity, and 11.1 the smoothness. The speed satisfies $|c_j-\bar c_j|\le Lr_0$, since $\|\cdot\|\le\|\cdot\|_\alpha$. The larger uniqueness radii follow from the last part of Proposition 5: $Z_0+Z_1+Z_2\rho<1$ holds for $B_1$ at $\rho=10^{-6}$, where the value is $0.3316$, and for $B_2$, $B_3$ at any $\rho<(1-Z_0-Z_1)/Z_2$, that is up to $8.562\cdot10^{-7}$ and $1.426\cdot10^{-8}$. These include the radii $10^{-7}$ and $10^{-8}$ of the theorem. The intervals for $c_j$ are disjoint, so the profiles are distinct. $\square$
+The table 10.2 and Proposition 5, with $\Gamma=G$, give a zero $W_j^*$ of $W-G(W)$, unique in the $r_0$ ball. For $B_3$ use $\mathbf Y=\mathbf X_\alpha$ and $A_*$. The $10^{-6}$ ball lies in the domain of Lemma 2 by the certified lower bounds of $V$, $a$ and $1/c-\beta$. For $B_3$ note that $\|h\|\le\|h\|_\alpha$. Lemma 2 gives the equations and positivity, and 11.1 the smoothness. The speed satisfies $|c_j-\bar c_j|\le Lr_0$, since $\|\cdot\|\le\|\cdot\|_\alpha$. The larger uniqueness radii follow from the last part of Proposition 5: $Z_0+Z_1+Z_2\rho<1$ holds for $B_1$ at $\rho=10^{-6}$, where the value is $0.3316$, and for $B_2$, $B_3$ at any $\rho$ with $r_0\le\rho<(1-Z_0-Z_1)/Z_2$, that is up to $8.562\cdot10^{-7}$ and $1.426\cdot10^{-8}$. These include the radii $10^{-7}$ and $10^{-8}$ of the theorem. The intervals for $c_j$ are disjoint, so the profiles are distinct. $\square$
 
 ### 11.5 Proof of Theorems 1, 3 and 4
 
-Apply Proposition 5 with $\Gamma=\mathcal G(\cdot;W^*)$ and the numbers of 10.3. By Theorem 2, $W^*$ lies in the ball $\|W-\bar W\|\le r_p$ on which Section 8 and the bound $Z_2$ hold. The operator $A$ is built at $(\bar f,\bar W)$. Its error at $W^*$ is $Z_1^{\mathrm{profile}}$, and the residual at $W^*$ is included in $Y_0$ by (8.2). The result is a real $f^*$ with $f^*=\mathcal G(f^*;W^*)$, and $I-D_f\mathcal G(f^*;W^*)$ is invertible. The eigenvalue $\lambda=\ell(f^*)$ differs from $\ell(\bar f)$ by at most $Lr_0$, or $r_0/512$ in the moment norm. This gives the stated intervals, all inside $(0,1)$. The uniqueness radii follow from $Z_0+Z_1+Z_2r_*<1$ and the last part of Proposition 5.
+Apply Proposition 5 with $\Gamma=\mathcal G(\cdot;W^*)$ and the numbers of 10.3. By Theorem 2, $W^*$ lies in the ball $\|W-\bar W\|\le r_p$ on which Section 8 and the bound $Z_2$ hold. The operator $A$ is built at $(\bar f,\bar W)$. Its error at $W^*$ is $Z_1^{\mathrm{profile}}$, and the residual at $W^*$ is included in $Y_0$ by (8.2). The result is a real $f^*$ with $f^*=\mathcal G(f^*;W^*)$, and $I-D_f\mathcal G(f^*;W^*)$ is invertible. The eigenvalue $\lambda=\ell(f^*)$ differs from $\ell(\bar f)$ by at most $Lr_0$, or $r_0/512$ in the moment norm. This gives the stated intervals, all inside $(0,1)$. The uniqueness radii follow from $r_0<r_*$, $Z_0+Z_1+Z_2r_*<1$ and the last part of Proposition 5.
 
 Lemma 3 shows that $(f^*,XP^*z)$ is a nontrivial eigenvector on $X>0$. Parity extends it to $\mathbb R$, and 11.1 gives smoothness. Table 10.4 gives the separation, in particular $\lambda\ne a^*=c^*-2$. Proposition 11 gives algebraic simplicity.
 
@@ -449,18 +462,32 @@ For $B_3$, Theorem 2 gives $\|W_3^*-\bar W_3\|\le\|W_3^*-\bar W_3\|_\alpha\le6.3
 
 ---
 
-## 12. Independent checks
+## 12. Complementary checks
 
-- **Symbolic verification (`verification/symbolic_check.py`).** All coefficient formulas of Lemma 6, Lemma 7 (`S = R' - c_b' v` for both profiles and eigenpairs), and the algebraic simplicity identity of Lemma 10 are verified symbolically in SymPy with zero remainder.
-- **Physical-space ODE and eigenpair verification (`verification/independent_ode_eigen_check.py`).** Independently evaluates the Hilbert-transform velocity integral $U_g(X) = -\frac1\pi \int_0^\infty g(y)\log|(X+y)/(X-y)|\,dy$, raw self-similar profile ODE residuals (1.1), linearized eigenvalue residuals (1.2), eigenfunction linear independence on $B_2$, and all radii polynomials with 5 negative controls directly from `panels.json`, `center.json`, and the certificates.
-- **Clean-room verification (`verification/cleanroom_verify.py`).** Standalone verifier with zero shared solver imports checking panel continuity, moments, Hilbert convolutions, RK6 ODE transport, matrix columns, cross-certificate linkage, symmetry exclusion, and 9 negative controls.
-- **Byte-identical replay (`cap/prove_all.sh --replay` and `cap/checks.py`).** Full rebuild from bundled proposals and replay from hashed `matrix_data.json` produce byte-identical bounds, envelopes, and certificates, while `cap/checks.py` enforces negative controls on all six proofs including `eigen_b3_1`.
-- The $B_1$ profile certificate is imported unchanged from the companion $B_1$ existence CAP repository (`waydelyle/hou-luo-b1-rigorous-cap`).
+The four scripts in `verification/` import no solver code. They cover different parts of the argument, and no single script checks everything.
+
+- **Symbolic verification (`verification/symbolic_check.py`).** SymPy confirms selected identities with zero remainder: the triangular form of Lemma 6(i), the Lemma 7 formula `S = R' - c_b' v` for eigenpairs and for profiles (the latter taking (6.2) as input), and the identity for $Tz_h$ in the proof of Lemma 10. The Lemma 10 identity serves to exclude extra origin behavior of $\Phi$. Algebraic simplicity is a separate statement, proved analytically in Proposition 11 and not checked by this script.
+- **Physical-space ODE and eigenpair verification (`verification/independent_ode_eigen_check.py`).** Evaluates the Hilbert-transform velocity integral $U_g(X) = -\frac1\pi \int_0^\infty g(y)\log|(X+y)/(X-y)|\,dy$, raw self-similar profile ODE residuals (1.1), and linearized eigenvalue residuals (1.2) at 20 off-node points per case, directly from `panels.json` and `center.json`. These residuals are sampled diagnostics: they are reported and tested for finiteness, not against a smallness threshold, and they are not part of the proof. The script also samples the angle between the two $B_2$ eigenfunctions, rechecks the exported radii polynomials and symmetry gaps, and runs 5 negative controls.
+- **Clean-room verification (`verification/cleanroom_verify.py`).** Checks panel continuity, moments, sampled Hilbert convolutions and RK6 ODE transport, the radii polynomials at $r_0$ and $r_*$, cross-certificate linkage, and all five symmetry gaps. On a fresh checkout it runs 8 negative controls. After `cap/prove_all.sh` has regenerated the matrices it also checks matrix columns and runs a ninth control.
+- **Byte-identical replay (`cap/prove_all.sh --replay` and `cap/checks.py`).** Full rebuild from bundled proposals and replay from hashed `matrix_data.json` produce byte-identical bounds, envelopes, and certificates, while `cap/checks.py` reports 58 rejected negative controls covering all six proofs, including `eigen_b3_1`, plus an optional digest check when the derived matrices are present.
+- **Standalone certificate verifier (`verification/verify_certificates.py`).** Runs 9 self-tests and the core checks described in Section 10.5 on all 7 certificates.
+- The $B_1$ profile certificate is imported unchanged from the rigorous $B_1$ companion [6].
 
 ## 13. What is not claimed
 
 1. **No exact Morse index.** The theorems establish lower bounds only ($\operatorname{ind}(B_1)\ge1$, $\operatorname{ind}(B_2)\ge2$, $\operatorname{ind}(B_3)\ge1$). Excluding further eigenvalues with $\operatorname{Re}\mu>0$ requires a bound for large $|\mu|$ and a verified contour count, neither of which is proved here.
 2. **No nonlinear instability.** The spectral theorems concern the linearized operator (1.2). Like the profiles, the eigenmodes have infinite energy.
 3. **No global uniqueness or completeness of the hierarchy.** All uniqueness statements are strictly local within the certified balls.
-4. **Dependence on software.** The numerical inequalities rely on Arb through `python-flint` 0.9.0 and on the executable programs in `cap/`. There is no second independent implementation in interval arithmetic; all programs were audited line by line and checked by the independent verifiers in `verification/`.
+4. **Dependence on software.** The numerical inequalities rely on Arb through `python-flint` 0.9.0 and on the executable programs in `cap/`. There is no second independent implementation in interval arithmetic; all programs were audited line by line and examined by the complementary scripts in `verification/`. This is a software-dependent computer-assisted proof, not a formal proof checked by a proof-assistant kernel.
 5. **No rigorous claims on $B_4$ through $B_8$, or on uncertified eigenvalues of $B_3$.** Numerical eigenvalues near $0.4016$ and $0.1600$ for $B_3$ and all higher branches $B_4$ through $B_8$ are outside the scope of these certificates.
+
+---
+
+## References
+
+1. K. Choi, T. Y. Hou, A. Kiselev, G. Luo, V. Sverak, and Y. Yao, *On the finite-time blowup of a 1D model for the 3D axisymmetric Euler equations*, [arXiv:1407.4776](https://arxiv.org/abs/1407.4776).
+2. J. Chen, T. Y. Hou, and D. Huang, *Asymptotically self-similar blowup of the Hou-Luo model for the 3D Euler equations*, Ann. PDE 8 (2022), article 24, [arXiv:2106.05422](https://arxiv.org/abs/2106.05422).
+3. D. Huang, X. Qin, X. Wang, and D. Wei, *Exact self-similar finite-time blowup of the Hou-Luo model with smooth profiles*, [arXiv:2308.01528](https://arxiv.org/abs/2308.01528).
+4. Y. Wang et al., *Discovery of unstable singularities*, [arXiv:2509.14185](https://arxiv.org/abs/2509.14185). Numerical, for the Cordoba-Cordoba-Fontelos (CCF), incompressible porous media (IPM) and Boussinesq families.
+5. W. Lyle, *Unstable self-similar blow-up hierarchy (B1-B8) in the 1D Hou-Luo model*, version v1.0.0 (2026), [doi:10.5281/zenodo.25756826](https://doi.org/10.5281/zenodo.25756826), [waydelyle/hou-luo-unstable-blowup-hierarchy](https://github.com/waydelyle/hou-luo-unstable-blowup-hierarchy/tree/v1.0.0). Numerical precursor.
+6. W. Lyle, *Whole-line rigorous flint.arb computer-assisted proof of 1D Hou-Luo unstable blow-up profile B1*, version v1.0.0 (2026), [doi:10.5281/zenodo.25762145](https://doi.org/10.5281/zenodo.25762145), [waydelyle/hou-luo-b1-rigorous-cap](https://github.com/waydelyle/hou-luo-b1-rigorous-cap/tree/v1.0.0). Rigorous $B_1$ existence proof.

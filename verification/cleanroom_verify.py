@@ -4,7 +4,8 @@
 Standalone clean-room verification suite using ONLY Python stdlib, flint.arb,
 mpmath, numpy, and scipy. Zero imports from cap/ solver code.
 Treats ONLY serialized JSON artifacts in cap/ as untrusted
-proposals and independently verifies all 6 whole-line R CAPs:
+proposals and checks serialized data for all 6 whole-line R CAPs (complementary to
+the other scripts in verification/; matrix checks need regenerated matrix_data.json):
   1. B2 profile CAP
   2. B3 profile CAP
   3. B1 eigenpair CAP

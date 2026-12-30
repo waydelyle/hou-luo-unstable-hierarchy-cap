@@ -6,7 +6,7 @@ Reads the 7 certified JSON files directly from cap/ and writes
 figures/diagnostic.png (<= 150 KB).
 """
 
-from decimal import Decimal
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 import json
 from pathlib import Path
 
@@ -25,8 +25,20 @@ OUT_PNG = Path(__file__).resolve().parent / "diagnostic.png"
 def mid_and_width(pair):
     lo_d, hi_d = Decimal(pair[0]), Decimal(pair[1])
     mid = float((lo_d + hi_d) / Decimal(2))
-    width = float(hi_d - lo_d)
-    return mid, width
+    return mid, hi_d - lo_d
+
+
+def sci_up(value, digits: int) -> str:
+    # Upward-rounded scientific display, so a printed upper bound stays valid
+    d = Decimal(value)
+    d = d.quantize(Decimal(1).scaleb(d.adjusted() - digits), rounding=ROUND_CEILING)
+    mantissa, exponent = f"{d:.{digits}e}".split("e")
+    return f"{mantissa}e{int(exponent)}"
+
+
+def fixed_down(value, digits: int) -> str:
+    # Downward-rounded fixed-point display, so a printed lower bound stays valid
+    return str(Decimal(value).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_FLOOR))
 
 
 def ceil_6(s: str) -> str:
@@ -104,7 +116,7 @@ def main() -> None:
     ys = np.array([c0_mid, c1_mid, c2_mid, c3_mid])
 
     ax_a.axhline(2.0, color="#64748B", linestyle="--", linewidth=1.0, zorder=1)
-    ax_a.text(3.22, 2.022, "c = 2 limit", fontsize=8.0, color="#64748B", ha="right")
+    ax_a.text(-0.28, 2.022, "c = 2 (conjectural limit)", fontsize=8.0, color="#64748B", ha="left")
 
     ax_a.plot(xs, ys, color="#94A3B8", linewidth=1.6, zorder=2)
 
@@ -118,9 +130,9 @@ def main() -> None:
 
     annots = [
         (0, c0_mid, "B0: c0 = 2.99870 +/- 6e-5", (10, -16), SLATE, "left"),
-        (1, c1_mid, f"B1: c1 = {c1_mid:.10f}\n(width <= {c1_w:.2e})", (12, 10), BLUE, "left"),
-        (2, c2_mid, f"B2: c2 = {c2_mid:.10f}\n(width <= {c2_w:.2e})", (-12, -36), TEAL, "center"),
-        (3, c3_mid, f"B3: c3 = {c3_mid:.9f}\n(width <= {c3_w:.2e})", (-8, 18), TEAL, "right"),
+        (1, c1_mid, f"B1: c1 ~ {c1_mid:.10f}\n(width <= {sci_up(c1_w, 2)})", (12, 10), BLUE, "left"),
+        (2, c2_mid, f"B2: c2 ~ {c2_mid:.10f}\n(width <= {sci_up(c2_w, 2)})", (-12, -40), TEAL, "center"),
+        (3, c3_mid, f"B3: c3 ~ {c3_mid:.9f}\n(width <= {sci_up(c3_w, 2)})", (14, 24), TEAL, "right"),
     ]
     for x, y, txt, offset, col, ha in annots:
         ax_a.annotate(
@@ -171,10 +183,10 @@ def main() -> None:
 
         for cert_e, mname, col, dy, x_txt in modes:
             l_mid, _ = mid_and_width(cert_e["lambda_real_enclosure"])
-            min_gap = min(float(v) for v in cert_e["symmetry_gap_lower"].values())
+            min_gap = min(Decimal(v) for v in cert_e["symmetry_gap_lower"].values())
             ax_b.scatter([l_mid], [y0], s=110, marker="o", color=col, edgecolor="white", linewidth=1.2, zorder=6)
             ax_b.annotate(
-                f"{mname} = {l_mid:.6f}\nmin sym gap >= {min_gap:.4f}",
+                f"{mname} ~ {l_mid:.6f}\nmin sym gap >= {fixed_down(min_gap, 4)}",
                 xy=(l_mid, y0), xytext=(x_txt, y0 + dy),
                 fontsize=7.7, fontweight="bold", color=col, ha="center", va="center",
                 bbox=dict(boxstyle="round,pad=0.20", facecolor="white", edgecolor=col, lw=0.8, alpha=0.96),
@@ -183,8 +195,9 @@ def main() -> None:
             )
 
     # Certified disjoint gap between lam1(B2) and lam2(B2), placed cleanly BELOW B2 line
-    l21_lo = float(e_b21["lambda_real_enclosure"][0])
-    l22_hi = float(e_b22["lambda_real_enclosure"][1])
+    l21_lo_d = Decimal(e_b21["lambda_real_enclosure"][0])
+    l22_hi_d = Decimal(e_b22["lambda_real_enclosure"][1])
+    l21_lo, l22_hi = float(l21_lo_d), float(l22_hi_d)
     ax_b.annotate(
         "", xy=(l21_lo, 0.78), xytext=(l22_hi, 0.78),
         arrowprops=dict(arrowstyle="<->", color=NAVY, lw=1.25),
@@ -192,20 +205,21 @@ def main() -> None:
     )
     ax_b.text(
         0.5 * (l21_lo + l22_hi), 0.61,
-        f"Disjoint gap >= {l21_lo - l22_hi:.6f}",
+        f"Disjoint gap >= {fixed_down(l21_lo_d - l22_hi_d, 6)}",
         fontsize=7.8, fontweight="bold", color=NAVY, ha="center", va="center",
         bbox=dict(boxstyle="round,pad=0.18", facecolor="#FEF3C7", edgecolor="#D97706", lw=0.75),
         zorder=7,
     )
 
     # Symmetry mode labels cleanly inside top area (no clipping!)
-    ax_b.text(0.0, 2.75, "0\n(dilation)", fontsize=7.3, color=CRIMSON, ha="center", va="top")
-    ax_b.text(1.0, 2.75, "1\n(time shift)", fontsize=7.3, color=CRIMSON, ha="center", va="top")
+    edge_box = dict(boxstyle="round,pad=0.15", facecolor=LIGHT_BG, edgecolor="none")
+    ax_b.text(0.0, 2.75, "0\n(dilation)", fontsize=7.3, color=CRIMSON, ha="center", va="top", bbox=edge_box, zorder=5)
+    ax_b.text(1.0, 2.75, "1\n(time shift)", fontsize=7.3, color=CRIMSON, ha="center", va="top", bbox=edge_box, zorder=5)
     ax_b.text(c1_mid / 2.0 - 1.0, 2.72, "c/2 - 1", fontsize=7.3, color=CRIMSON, ha="center", va="top")
     ax_b.text(c1_mid - 2.0 + 0.04, 2.72, "c - 2", fontsize=7.3, color=CRIMSON, ha="center", va="top")
 
     ax_b.set_xlim(-0.08, 1.09)
-    ax_b.set_ylim(-0.46, 2.84)
+    ax_b.set_ylim(-0.62, 2.84)
     ax_b.set_yticks([0.0, 1.0, 2.0])
     ax_b.set_yticklabels(["B3\n(ind >= 1)", "B2\n(ind >= 2)", "B1\n(ind >= 1)"], fontweight="bold")
     ax_b.set_xlabel("Real eigenvalue parameter lambda (symmetry mode c > 2.21 lies to the right)")
@@ -216,15 +230,15 @@ def main() -> None:
         plt.Line2D([0], [0], marker="o", color="w", markerfacecolor=NAVY, markersize=7.5, label="Certified simple eigenvalue (flint.arb)"),
         plt.Line2D([0], [0], marker="x", color=CRIMSON, linestyle="None", markersize=7.0, markeredgewidth=1.8, label="Excluded symmetry mode"),
     ]
-    ax_b.legend(handles=leg_handles, loc="lower right", fontsize=7.5, frameon=True, facecolor="white", edgecolor=GRID_COL)
+    ax_b.legend(handles=leg_handles, loc="lower left", bbox_to_anchor=(0.10, 0.0), ncol=2, fontsize=7.5, frameon=True, facecolor="white", edgecolor=GRID_COL)
 
     # =========================================================================
-    # PANEL C: Full Verification Summary Card for All 6 Whole-Line R Theorems
+    # PANEL C: Verification Summary Card for All 6 Whole-Line R Certificates
     # =========================================================================
     ax_c = fig.add_subplot(gs[1, :])
     ax_c.axis("off")
     ax_c.set_title(
-        "C. Rigorous Radii-Polynomial Verification Card (All 6 Whole-Line R Theorems + Companion B1 Profile)",
+        "C. Rigorous Radii-Polynomial Verification Card (All 6 Whole-Line R Certificates)",
         fontweight="bold", color=NAVY, loc="left", pad=5, fontsize=10.3,
     )
 
@@ -233,15 +247,16 @@ def main() -> None:
         "Norm",
         "N",
         "Z0 + Z1 (< 1)",
-        "r0",
-        "p(r0) (< 0)",
+        "r0 (approx.)",
+        "p(r0) <",
         "r*",
-        "p(r*) (< 0)",
+        "p(r*) <",
         "Certified Enclosure / Result",
     ]
 
     def fmt_sci(s):
-        return f"{float(s):.3e}"
+        # Upward rounding: radii and polynomial upper bounds stay valid as printed
+        return sci_up(s, 3)
 
     table_rows = [
         [
@@ -306,20 +321,20 @@ def main() -> None:
             ceil_6(e_b31["Z1_total"]),
             fmt_sci(e_b31["r0"]),
             fmt_sci(e_b31["p_r0_upper"]),
-            "1.0e-5",
+            "9.999999e-6",
             fmt_sci(e_b31["p_r_star_upper"]),
             "lam1 in [0.662118739234, 0.662143376656]  (simple, ind >= 1)",
         ],
     ]
 
-    col_widths = [0.130, 0.062, 0.042, 0.086, 0.080, 0.086, 0.056, 0.086, 0.372]
+    col_widths = [0.130, 0.062, 0.042, 0.086, 0.080, 0.086, 0.076, 0.086, 0.352]
     tbl = ax_c.table(
         cellText=table_rows,
         colLabels=headers,
         colWidths=col_widths,
         loc="center",
         cellLoc="center",
-        bbox=[0.0, 0.17, 1.0, 0.82],
+        bbox=[0.0, 0.22, 1.0, 0.77],
     )
     tbl.auto_set_font_size(False)
     tbl.set_fontsize(8.1)
@@ -340,13 +355,20 @@ def main() -> None:
                 cell.set_text_props(color=TEAL, fontweight="bold")
 
     ax_c.text(
-        0.5, 0.08,
-        "Independent audits: verify_certificates.py (7/7 + 9/9 self-test), cleanroom_verify.py (6/6 + 9/9 neg controls), "
-        "independent_ode_eigen_check.py (5/5 neg controls), symbolic_check.py (0 remainder), checks.py (59/59 incl. eigen_b3_1).",
+        0.5, 0.165,
+        "Shortened displays: Z0 + Z1, r0, p(r0), and p(r*) are rounded upward; p is evaluated at the full stored radii. "
+        "B3 mode 1: r* shown conservatively (stored r* < 1e-5; Z2 validated on radius 1e-5).",
         fontsize=7.8, color=SLATE, ha="center", va="center",
     )
     ax_c.text(
-        0.5, 0.00,
+        0.5, 0.075,
+        "Complementary checks: verify_certificates.py (7/7 certificates, 9/9 self-tests); cleanroom_verify.py (6/6 cases; 8 negative controls "
+        "on a fresh checkout, 9 after matrix regeneration);\nindependent_ode_eigen_check.py (sampled residual diagnostics, 5 negative controls); "
+        "symbolic_check.py (selected identities, 0 remainder); checks.py (58 rejections plus an optional digest check).",
+        fontsize=7.8, color=SLATE, ha="center", va="center", linespacing=1.35,
+    )
+    ax_c.text(
+        0.5, -0.02,
         "Strict scope (Section 13): lower bounds on Morse index only (not exact); linear instability only (not nonlinear); "
         "local uniqueness in certified balls only; no claims on B4 to B8 or uncertified B3 eigenvalues.",
         fontsize=7.8, color="#64748B", style="italic", ha="center", va="center",

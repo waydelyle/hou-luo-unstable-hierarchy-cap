@@ -3,6 +3,8 @@
 and radii-polynomial verifier in python-flint (flint.arb).
 
 Zero imports from cap/ solver code.
+The physical-space residuals are sampled diagnostics at 20 off-node points per
+case. They are reported and tested for finiteness, not against a threshold.
 Reads only serialized JSON data (panels.json, center.json, *_cap_certificate.json).
 """
 
@@ -274,7 +276,7 @@ def run_profile_physical_checks(branch: str, rng: random.Random):
         if r2_rel > max_r2_rel:
             max_r2_rel = r2_rel
 
-    print(f"  20 off-node pts X in (0, 100):")
+    print(f"  Sampled diagnostics, 20 off-node pts X in (0, 100):")
     print(f"    max |U_ind - U_stored|/X       = {max_u_diff.abs_upper().str(6)}")
     print(f"    max |R1_ODE| / omega0(X)       = {max_r1_rel.abs_upper().str(6)}")
     print(f"    max |R2_ODE| / (|Theta|+om0)   = {max_r2_rel.abs_upper().str(6)}")
@@ -358,7 +360,7 @@ def run_eigen_physical_checks(label: str, prof: PiecewisePolyField, rng: random.
         if e2_rel > max_e2_rel:
             max_e2_rel = e2_rel
 
-    print(f"  20 off-node pts X in (0, 100):")
+    print(f"  Sampled diagnostics, 20 off-node pts X in (0, 100):")
     print(f"    max |U_f_ind - U_f_stored|/X   = {max_uf_diff.abs_upper().str(6)}")
     print(f"    max |E1_lin| / (||f||*om0)     = {max_e1_rel.abs_upper().str(6)}")
     print(f"    max |E2_lin| / (|Phi|+|Th|+om) = {max_e2_rel.abs_upper().str(6)}")

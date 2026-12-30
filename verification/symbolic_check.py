@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Independent SymPy symbolic audit of:
-1. Lemma 6 (triangular form for profiles and eigenpairs),
-2. Lemma 7 (eigenpair and profile S-coefficients: sy, sd, sn, sv and cm, cd0, cl, cz),
-3. Lemma 10 (algebraic simplicity identity for T * z_h).
+1. Lemma 6(i) (triangular form for eigenpairs),
+2. Lemma 7 (eigenpair and profile S-coefficients: sy, sd, sn, sv and cm, cd0, cl, cz;
+   the profile case takes the variation equations (6.2) as input),
+3. Lemma 10 (homogeneous-solution identity for T * z_h). Algebraic simplicity is
+   Proposition 11, which is proved analytically and not checked here.
 """
 import sympy as sp
 
