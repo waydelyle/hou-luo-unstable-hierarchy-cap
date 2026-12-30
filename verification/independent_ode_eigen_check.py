@@ -24,6 +24,58 @@ flint.ctx.prec = 160  # ~48 decimal digits
 BASE = Path(__file__).resolve().parent.parent / "cap"
 
 
+def _require(cond: bool, msg: str) -> None:
+    if not cond:
+        raise ValueError(msg)
+
+
+def _reject_json_constant(token: str):
+    raise ValueError(f"Invalid non-finite JSON constant: {token}")
+
+
+def _loads_strict_json(text: str):
+    return json.loads(text, parse_constant=_reject_json_constant)
+
+
+def _parse_strict_int(val, name: str = "value") -> int:
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise ValueError(f"{name}: expected int (not bool), got {type(val).__name__}")
+    return val
+
+
+def _parse_finite_arb(val, name: str = "value") -> arb:
+    if isinstance(val, bool) or not isinstance(val, (int, float, str)):
+        raise ValueError(f"{name}: expected finite numeric scalar or string, got {type(val).__name__}")
+    if isinstance(val, float) and not math.isfinite(val):
+        raise ValueError(f"{name}: non-finite float {val!r}")
+    if isinstance(val, str) and not val.strip():
+        raise ValueError(f"{name}: empty numeric string")
+    raw = str(val) if isinstance(val, float) else val
+    try:
+        res = arb(raw)
+    except Exception as exc:
+        raise ValueError(f"{name}: invalid Arb value {val!r}: {exc}") from exc
+    if not res.is_finite():
+        raise ValueError(f"{name}: non-finite Arb value {val!r}")
+    return res
+
+
+def _parse_strict_fraction(val, name: str = "value") -> Fraction:
+    if isinstance(val, bool) or not isinstance(val, (int, float, str)):
+        raise ValueError(f"{name}: expected finite rational value, got {type(val).__name__}")
+    if isinstance(val, float) and not math.isfinite(val):
+        raise ValueError(f"{name}: non-finite float {val!r}")
+    if isinstance(val, str) and not val.strip():
+        raise ValueError(f"{name}: empty numeric string")
+    try:
+        q = Fraction(val)
+    except Exception as exc:
+        raise ValueError(f"{name}: invalid Fraction value {val!r}: {exc}") from exc
+    if not math.isfinite(float(q)):
+        raise ValueError(f"{name}: non-finite Fraction value {val!r}")
+    return q
+
+
 def omega0(X: arb) -> arb:
     return X / (arb(1) + arb(4) * X * X) ** (arb(5) / arb(8))
 
@@ -32,18 +84,21 @@ class PiecewisePolyField:
     """Independently loads piecewise polynomial panels from JSON."""
 
     def __init__(self, center_path: Path, panels_path: Path, is_eigen: bool = False):
-        self.meta = json.loads(center_path.read_text())
-        self.L = int(self.meta["L"])
-        self.U = int(self.meta["U"])
-        self.rate = int(self.meta["rate"])
-        self.degree = int(self.meta["degree"])
-        self.J = int(self.meta["J"])
+        self.meta = _loads_strict_json(center_path.read_text(encoding="utf-8"))
+        _require(isinstance(self.meta, dict), f"{center_path}: expected JSON object")
+        self.L = _parse_strict_int(self.meta["L"], "L")
+        self.U = _parse_strict_int(self.meta["U"], "U")
+        self.rate = _parse_strict_int(self.meta["rate"], "rate")
+        self.degree = _parse_strict_int(self.meta["degree"], "degree")
+        self.J = _parse_strict_int(self.meta["J"], "J")
         self.is_eigen = is_eigen
 
-        raw_panels = json.loads(panels_path.read_text())
-        assert len(raw_panels) == self.J
+        raw_panels = _loads_strict_json(panels_path.read_text(encoding="utf-8"))
+        _require(isinstance(raw_panels, list), f"{panels_path}: expected JSON list")
+        _require(len(raw_panels) == self.J, f"{panels_path}: expected {self.J} panels, got {len(raw_panels)}")
         self.panels = [
-            [arb_poly([arb(c) for c in p]) for p in row] for row in raw_panels
+            [arb_poly([_parse_finite_arb(c, "panel_coeff") for c in p]) for p in row]
+            for row in raw_panels
         ]
 
         self.step = arb(1) / arb(self.rate)
@@ -54,10 +109,10 @@ class PiecewisePolyField:
         self.X0 = self.X_edges[0]
 
         if not is_eigen:
-            self.c_bar = arb(self.meta["c"])
+            self.c_bar = _parse_finite_arb(self.meta["c"], "c")
             self.Pscale = self.X0 / self.panels[0][1](arb(-1))
         else:
-            self.mu_bar = arb(self.meta["mu"])
+            self.mu_bar = _parse_finite_arb(self.meta["mu"], "mu")
             self.zshift = arb(1) - self.panels[0][1](arb(-1))
 
     def _locate(self, X: arb):
@@ -131,9 +186,9 @@ class PiecewisePolyField:
                 x = arb(math.cos(math.pi * (i + 0.75) / (order + 0.5)))
                 for _ in range(15):
                     x = (x - p_curr(x) / dp(x)).mid()
-                assert abs(p_curr(x)) < arb("1e-90")
+                _require(bool(abs(p_curr(x)) < arb("1e-90")), f"GL root residual too large: {p_curr(x)}")
                 w = arb(2) / ((arb(1) - x * x) * dp(x) ** 2)
-                assert x.is_finite() and w.is_finite()
+                _require(bool(x.is_finite() and w.is_finite()), f"Non-finite GL node/weight: x={x}, w={w}")
                 nodes.append(x)
                 weights.append(w)
         if not hasattr(self, "_gl_cache"):
@@ -216,7 +271,7 @@ class PiecewisePolyField:
                 total += (Xj * self.h) * acc
 
         res = -total / arb.pi()
-        assert res.is_finite(), f"Non-finite U_physical at X={X}: {res}"
+        _require(bool(res.is_finite()), f"Non-finite U_physical at X={X}: {res}")
         return res
 
 
@@ -241,7 +296,7 @@ def run_profile_physical_checks(branch: str, rng: random.Random):
         if ratio < min_W_over_om:
             min_W_over_om = ratio
     print(f"  Positivity scan (500 pts on (e^{prof.L}, e^{prof.U-0.1})): neg_count={neg_count}, min(W/omega0)={min_W_over_om.str(8)}")
-    assert neg_count == 0
+    _require(neg_count == 0, f"{branch}: positivity scan found {neg_count} non-positive points")
 
     test_Xs = []
     for lo, hi, cnt in [(0.005, 0.5, 5), (0.5, 5.0, 6), (5.0, 30.0, 5), (30.0, 100.0, 4)]:
@@ -255,11 +310,11 @@ def run_profile_physical_checks(branch: str, rng: random.Random):
     c = c_from_ell
     for X in test_Xs:
         (W, P, V_stored), (W_X, P_X, _) = prof.eval_all(X)
-        assert W > arb(0), f"W <= 0 at X={X}"
+        _require(bool(W > arb(0)), f"W <= 0 at X={X}")
         U_ind = prof.compute_U_physical(X)
         U_stored = X * (V_stored - c)
         u_diff = (abs(U_ind - U_stored) / X).abs_upper()
-        assert u_diff.is_finite()
+        _require(bool(u_diff.is_finite()), f"Non-finite u_diff at X={X}")
         if u_diff > max_u_diff:
             max_u_diff = u_diff
 
@@ -270,7 +325,7 @@ def run_profile_physical_checks(branch: str, rng: random.Random):
         R2 = (c * X + U_ind) * Theta_X - (c - arb(2)) * Theta
         r1_rel = (abs(R1) / omega0(X)).abs_upper()
         r2_rel = (abs(R2) / (abs(Theta) + omega0(X))).abs_upper()
-        assert r1_rel.is_finite() and r2_rel.is_finite()
+        _require(bool(r1_rel.is_finite() and r2_rel.is_finite()), f"Non-finite ODE residual at X={X}")
         if r1_rel > max_r1_rel:
             max_r1_rel = r1_rel
         if r2_rel > max_r2_rel:
@@ -339,7 +394,7 @@ def run_eigen_physical_checks(label: str, prof: PiecewisePolyField, rng: random.
         U_W = prof.compute_U_physical(X)
         U_f = eig.compute_U_physical(X)
         uf_diff = (abs(U_f - X * u_stored) / X).abs_upper()
-        assert uf_diff.is_finite()
+        _require(bool(uf_diff.is_finite()), f"Non-finite uf_diff at X={X}")
         if uf_diff > max_uf_diff:
             max_uf_diff = uf_diff
 
@@ -354,7 +409,7 @@ def run_eigen_physical_checks(label: str, prof: PiecewisePolyField, rng: random.
 
         e1_rel = (abs(E1) / (max_f_over_om * omega0(X))).abs_upper()
         e2_rel = (abs(E2) / (abs(Phi) + abs(Theta) + omega0(X))).abs_upper()
-        assert e1_rel.is_finite() and e2_rel.is_finite()
+        _require(bool(e1_rel.is_finite() and e2_rel.is_finite()), f"Non-finite eigenpair residual at X={X}")
         if e1_rel > max_e1_rel:
             max_e1_rel = e1_rel
         if e2_rel > max_e2_rel:
@@ -388,41 +443,73 @@ def check_all_radii_polys_and_neg_controls():
         "B2_2_eig": BASE / "b2_2_eigen_cap_certificate.json",
         "B3_1_eig": BASE / "b3_1_eigen_cap_certificate.json",
     }
-    loaded = {k: json.loads(p.read_text()) for k, p in certs.items()}
+    loaded = {k: _loads_strict_json(p.read_text(encoding="utf-8")) for k, p in certs.items()}
 
     def eval_radii(d):
-        Y0 = arb(d["Y0"]).upper()
-        Z0 = arb(d["Z0"]).upper()
-        Z1_sum = Z0 + sum(arb(v).upper() for v in d["Z1_components"].values())
-        Z1_rep = arb(d["Z1_total"]).upper()
-        assert Z1_rep >= Z1_sum or abs(Z1_rep - Z1_sum) < arb("1e-21")
+        _require(isinstance(d, dict), "Certificate payload must be a dict")
+        Y0 = _parse_finite_arb(d["Y0"], "Y0").upper()
+        Z0 = _parse_finite_arb(d["Z0"], "Z0").upper()
+        z1_comp = d["Z1_components"]
+        _require(isinstance(z1_comp, dict), "Z1_components must be a dict")
+        Z1_sum = Z0 + sum(
+            _parse_finite_arb(v, f"Z1_components.{k}").upper()
+            for k, v in z1_comp.items()
+        )
+        Z1_rep = _parse_finite_arb(d["Z1_total"], "Z1_total").upper()
+        _require(
+            bool(Z1_rep >= Z1_sum or abs(Z1_rep - Z1_sum) < arb("1e-21")),
+            f"Reported Z1_total ({Z1_rep}) < Z0 + sum(Z1_components) ({Z1_sum})",
+        )
         Z1 = max(Z1_sum, Z1_rep)
-        Z2 = arb(d["Z2"]).upper()
-        r0 = arb(d["r0"])
-        rs = arb(d["r_star"])
+        Z2 = _parse_finite_arb(d["Z2"], "Z2").upper()
+        r0 = _parse_finite_arb(d["r0"], "r0")
+        rs = _parse_finite_arb(d["r_star"], "r_star")
         p_r0 = Y0 + (Z1 - arb(1)) * r0 + Z2 * r0 * r0
         p_rs = Y0 + (Z1 - arb(1)) * rs + Z2 * rs * rs
         lip_r0 = Z1 + Z2 * r0
         lip_rs = Z1 + Z2 * rs
         return Y0, Z1, Z2, r0, rs, p_r0, p_rs, lip_r0, lip_rs
 
+    def validate_exported_bounds(name: str, d: dict, p_r0: arb, p_rs: arb, lip_r0: arb, lip_rs: arb) -> None:
+        if "Z2_validated_radius" in d:
+            z2_rad = _parse_finite_arb(d["Z2_validated_radius"], f"{name}.Z2_validated_radius")
+            rs_val = _parse_finite_arb(d["r_star"], f"{name}.r_star")
+            _require(bool(rs_val <= z2_rad), f"{name}: r_star ({rs_val}) > Z2_validated_radius ({z2_rad})")
+        for field, computed, upper_limit, require_nonneg in (
+            ("p_r0_upper", p_r0, arb(0), False),
+            ("p_r_star_upper", p_rs, arb(0), False),
+            ("contraction_upper", lip_r0, arb(1), True),
+            ("contraction_r_star_upper", lip_rs, arb(1), True),
+        ):
+            if field in d:
+                rep_val = _parse_finite_arb(d[field], f"{name}.{field}")
+                if require_nonneg:
+                    _require(bool(rep_val >= arb(0)), f"{name}: reported {field} ({rep_val}) < 0")
+                _require(bool(computed <= rep_val), f"{name}: computed bound ({computed}) > reported {field} ({rep_val})")
+                _require(bool(rep_val < upper_limit), f"{name}: reported {field} ({rep_val}) >= {upper_limit}")
+
     for name, d in loaded.items():
         Y0, Z1, Z2, r0, rs, p_r0, p_rs, lip_r0, lip_rs = eval_radii(d)
         ok_r0 = bool(p_r0 < arb(0) and lip_r0 < arb(1) and r0 <= rs)
         ok_rs = bool(p_rs < arb(0) and lip_rs < arb(1))
         print(f"  {name:10s}: Z1={Z1.str(8):11s} p(r0)={p_r0.upper().str(8):13s} p(r*)={p_rs.upper().str(8):13s} lip(r*)={lip_rs.upper().str(7)} OK=({ok_r0},{ok_rs})")
-        assert ok_r0 and ok_rs, f"Radii poly failed for {name}"
+        _require(ok_r0 and ok_rs, f"Radii poly failed for {name}")
+        validate_exported_bounds(name, d, p_r0, p_rs, lip_r0, lip_rs)
 
         if "profile_r0" in d:
             br = d["branch"]
             base_cert = loaded[f"{br}_prof"]
-            pr = Fraction(d["profile_r0"])
-            base_r0 = Fraction(base_cert["r0"])
-            assert pr >= base_r0, f"profile_r0 {pr} < base r0 {base_r0}"
-            assert d["profile_c_enclosure"] == base_cert["c_enclosure"]
-            c_lo_q, c_hi_q = Fraction(base_cert["c_enclosure"][0]), Fraction(base_cert["c_enclosure"][1])
-            l_lo_q, l_hi_q = Fraction(d["lambda_real_enclosure"][0]), Fraction(d["lambda_real_enclosure"][1])
-            assert l_lo_q > 0 and l_hi_q < 1
+            pr = _parse_strict_fraction(d["profile_r0"], f"{name}.profile_r0")
+            base_r0 = _parse_strict_fraction(base_cert["r0"], f"{br}_prof.r0")
+            _require(pr >= base_r0, f"profile_r0 {pr} < base r0 {base_r0}")
+            _require(d["profile_c_enclosure"] == base_cert["c_enclosure"], f"{name}: profile_c_enclosure mismatch")
+            _require(isinstance(base_cert["c_enclosure"], list) and len(base_cert["c_enclosure"]) == 2, f"{br}_prof: invalid c_enclosure")
+            _require(isinstance(d["lambda_real_enclosure"], list) and len(d["lambda_real_enclosure"]) == 2, f"{name}: invalid lambda_real_enclosure")
+            c_lo_q = _parse_strict_fraction(base_cert["c_enclosure"][0], f"{br}_prof.c_enclosure[0]")
+            c_hi_q = _parse_strict_fraction(base_cert["c_enclosure"][1], f"{br}_prof.c_enclosure[1]")
+            l_lo_q = _parse_strict_fraction(d["lambda_real_enclosure"][0], f"{name}.lambda_real_enclosure[0]")
+            l_hi_q = _parse_strict_fraction(d["lambda_real_enclosure"][1], f"{name}.lambda_real_enclosure[1]")
+            _require(l_lo_q > 0 and l_hi_q < 1, f"{name}: lambda enclosure [{l_lo_q}, {l_hi_q}] not in (0, 1)")
             syms = {
                 "0": (Fraction(0), Fraction(0)),
                 "c/2-1": (c_lo_q / 2 - 1, c_hi_q / 2 - 1),
@@ -433,60 +520,115 @@ def check_all_radii_polys_and_neg_controls():
             min_gap = Fraction(100)
             for sname, (s_lo, s_hi) in syms.items():
                 gap = max(l_lo_q - s_hi, s_lo - l_hi_q)
-                rep_gap = Fraction(d["symmetry_gap_lower"][sname])
-                assert gap > 0 and gap >= rep_gap, f"Sym gap failed {name} {sname}: {float(gap)} vs {float(rep_gap)}"
+                rep_gap = _parse_strict_fraction(d["symmetry_gap_lower"][sname], f"{name}.symmetry_gap_lower[{sname}]")
+                _require(gap > 0 and gap >= rep_gap, f"Sym gap failed {name} {sname}: {float(gap)} vs {float(rep_gap)}")
                 if gap < min_gap:
                     min_gap = gap
             print(f"    -> Profile linkage r_p={pr} >= r0({br})={base_r0} OK; min sym gap = {float(min_gap):.8f} OK")
 
-    l1_lo = arb(loaded["B2_1_eig"]["lambda_real_enclosure"][0])
-    l2_hi = arb(loaded["B2_2_eig"]["lambda_real_enclosure"][1])
+    l1_lo = _parse_finite_arb(loaded["B2_1_eig"]["lambda_real_enclosure"][0], "B2_1_eig.lambda_real_enclosure[0]")
+    l2_hi = _parse_finite_arb(loaded["B2_2_eig"]["lambda_real_enclosure"][1], "B2_2_eig.lambda_real_enclosure[1]")
     b2_gap = l1_lo - l2_hi
     print(f"  B2 eigenpair gap (lam1_lo - lam2_hi) = {b2_gap.str(10)} > 0.347166: {bool(b2_gap > arb('0.347166'))}")
-    assert b2_gap > arb("0.347166")
+    _require(bool(b2_gap > arb("0.347166")), f"B2 eigenpair gap {b2_gap} <= 0.347166")
 
     print("  --- Negative Controls ---")
     neg_passed = 0
-    d1 = json.loads(json.dumps(loaded["B1_eig"]))
+    d1 = _loads_strict_json(json.dumps(loaded["B1_eig"]))
     d1["Y0"] = str(float(d1["Y0"]) * 10)
     _, _, _, _, _, p_r0, _, _, _ = eval_radii(d1)
-    assert not (p_r0 < arb(0)), "NEG-1 should fail"
+    _require(not (p_r0 < arb(0)), "NEG-1 should fail")
     print(f"  [NEG-1] B1_eig 10x Y0 -> p(r0)={p_r0.upper().str(6)} > 0 (REJECTED)")
     neg_passed += 1
 
     pr_bad = arb("6.33e-11")
-    base_r0_b3 = arb(loaded["B3_prof"]["r0"])
-    assert not (pr_bad >= base_r0_b3), "NEG-2 should fail"
+    base_r0_b3 = _parse_finite_arb(loaded["B3_prof"]["r0"], "B3_prof.r0")
+    _require(not (pr_bad >= base_r0_b3), "NEG-2 should fail")
     print(f"  [NEG-2] B3_1_eig profile_r0=6.33e-11 < r0(B3)={base_r0_b3.str(10)} (REJECTED)")
     neg_passed += 1
 
-    c2_int = arb(loaded["B2_prof"]["c_enclosure"][0]).union(arb(loaded["B2_prof"]["c_enclosure"][1]))
+    c2_int = _parse_finite_arb(loaded["B2_prof"]["c_enclosure"][0], "c2_lo").union(
+        _parse_finite_arb(loaded["B2_prof"]["c_enclosure"][1], "c2_hi")
+    )
     l_bad = arb("0.2867648422").union(arb("0.2867648423"))
-    assert not ((l_bad - (c2_int - arb(2))).abs_lower() > arb(0)), "NEG-3 should fail"
+    _require(not ((l_bad - (c2_int - arb(2))).abs_lower() > arb(0)), "NEG-3 should fail")
     print("  [NEG-3] B2_2 lambda overlapping c-2 -> abs_lower == 0 (REJECTED)")
     neg_passed += 1
 
-    d4 = json.loads(json.dumps(loaded["B2_2_eig"]))
+    d4 = _loads_strict_json(json.dumps(loaded["B2_2_eig"]))
     d4["Z1_total"] = "1.001"
     _, _, _, _, _, p_r0_bad, _, lip_bad, _ = eval_radii(d4)
-    assert not (p_r0_bad < arb(0) and lip_bad < arb(1)), "NEG-4 should fail"
+    _require(not (p_r0_bad < arb(0) and lip_bad < arb(1)), "NEG-4 should fail")
     print(f"  [NEG-4] B2_2_eig Z1=1.001 -> p(r0)={p_r0_bad.upper().str(6)} > 0 (REJECTED)")
     neg_passed += 1
 
-    d5 = json.loads(json.dumps(loaded["B3_prof"]))
+    d5 = _loads_strict_json(json.dumps(loaded["B3_prof"]))
     d5["r_star"] = "2e-8"
     _, _, _, _, _, _, p_rs_bad, _, lip_rs_bad = eval_radii(d5)
-    assert not (p_rs_bad < arb(0) and lip_rs_bad < arb(1)), "NEG-5 should fail"
+    _require(not (p_rs_bad < arb(0) and lip_rs_bad < arb(1)), "NEG-5 should fail")
     print(f"  [NEG-5] B3_prof r*=2e-8 -> p(r*)={p_rs_bad.upper().str(6)} > 0, lip={lip_rs_bad.upper().str(6)} > 1 (REJECTED)")
     neg_passed += 1
 
-    print(f"  All {neg_passed}/5 negative controls REJECTED as expected.")
+    def expect_value_error(tag: str, fn) -> None:
+        nonlocal neg_passed
+        try:
+            fn()
+        except ValueError as exc:
+            print(f"  [{tag}] {exc} (REJECTED)")
+            neg_passed += 1
+            return
+        raise ValueError(f"{tag}: failed to reject corrupted input")
+
+    expect_value_error("NEG-6a", lambda: _loads_strict_json('{"Y0": NaN}'))
+    expect_value_error("NEG-6b", lambda: _loads_strict_json('{"Y0": Infinity}'))
+    expect_value_error("NEG-6c", lambda: _loads_strict_json('{"Y0": -Infinity}'))
+
+    d_bool = _loads_strict_json(json.dumps(loaded["B1_eig"]))
+    d_bool["Y0"] = True
+    expect_value_error("NEG-7a", lambda: eval_radii(d_bool))
+    expect_value_error("NEG-7b", lambda: _parse_strict_int(True, "L"))
+    expect_value_error("NEG-7c", lambda: _parse_strict_fraction(True, "profile_r0"))
+
+    d_nan = _loads_strict_json(json.dumps(loaded["B1_eig"]))
+    d_nan["Y0"] = float("nan")
+    expect_value_error("NEG-8a", lambda: eval_radii(d_nan))
+
+    d_inf = _loads_strict_json(json.dumps(loaded["B1_eig"]))
+    d_inf["r_star"] = float("inf")
+    expect_value_error("NEG-8b", lambda: eval_radii(d_inf))
+
+    d_inf_str = _loads_strict_json(json.dumps(loaded["B1_eig"]))
+    d_inf_str["Z2"] = "inf"
+    expect_value_error("NEG-8c", lambda: eval_radii(d_inf_str))
+
+    expect_value_error("NEG-9", lambda: _require(False, "corrupted expected check under -O"))
+
+    b2_ref = loaded["B2_prof"]
+    _, _, _, _, _, b2_p_r0, b2_p_rs, b2_lip_r0, b2_lip_rs = eval_radii(b2_ref)
+    for tag, bad_val in (("NEG-10a", "-1"), ("NEG-10b", False), ("NEG-10c", float("inf"))):
+        d_bad = _loads_strict_json(json.dumps(b2_ref))
+        d_bad["p_r0_upper"] = bad_val
+        expect_value_error(
+            tag,
+            lambda d_bad=d_bad: validate_exported_bounds("B2_prof", d_bad, b2_p_r0, b2_p_rs, b2_lip_r0, b2_lip_rs),
+        )
+
+    print(f"  All {neg_passed}/{neg_passed} negative controls REJECTED as expected.")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Independent physical-space ODE and eigenpair verifier")
     parser.add_argument("--out", type=Path, default=None, help="Optional JSON summary output path")
+    parser.add_argument(
+        "--negative-controls",
+        action="store_true",
+        help="Run only the radii-polynomial and negative-control suite",
+    )
     args = parser.parse_args()
+
+    if args.negative_controls:
+        check_all_radii_polys_and_neg_controls()
+        return
 
     t0 = time.perf_counter()
     rng = random.Random(20261229)
@@ -513,7 +655,7 @@ def main():
     print(f"  B2 mode 1 zero crossings: {eig_results['eigen_b2_1']['zero_crossings']} at {eig_results['eigen_b2_1']['zero_locs']}")
     print(f"  B2 mode 2 zero crossings: {eig_results['eigen_b2_2']['zero_crossings']} at {eig_results['eigen_b2_2']['zero_locs']}")
     print(f"  Weighted L2 cosine similarity |cos(f1, f2)| = {abs(cos_sim):.6f} (angle = {angle_deg:.2f} deg)")
-    assert abs(cos_sim) < 0.99, "B2 eigenfunctions not clearly distinct"
+    _require(abs(cos_sim) < 0.99, "B2 eigenfunctions not clearly distinct")
 
     check_all_radii_polys_and_neg_controls()
 

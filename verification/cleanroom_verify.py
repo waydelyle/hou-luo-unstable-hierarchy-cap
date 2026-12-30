@@ -38,13 +38,74 @@ CAP_DIR = REPO_ROOT / "cap"
 VERIFIER_SCRIPT = REPO_ROOT / "verification" / "verify_certificates.py"
 B1_CERT_PATH = CAP_DIR / "b1" / "b1_cap_certificate.json"
 
-EXPECTED_SHA_VERIFIER = "caab29c79a78d8341ad22d9bb68fd1c62bee80a84202a2feb0e517b3cd961bdd"
+EXPECTED_SHA_VERIFIER = "97c1b4c3e416b91126241d2e1bf7f64f0038f2d087ce31aa3cffef1ab3dedf68"
 
 ALLOWED_IMPORTS = {
     "argparse", "ast", "copy", "fractions", "hashlib", "json", "math", "pathlib",
     "subprocess", "sys", "tempfile", "time",
     "flint", "mpmath", "numpy", "scipy",
 }
+
+
+def _require(cond: bool, msg: str) -> None:
+    if not cond:
+        raise ValueError(msg)
+
+
+def _reject_json_constant(token: str):
+    raise ValueError(f"Invalid non-finite JSON constant: {token}")
+
+
+def _loads_strict_json(text: str):
+    return json.loads(text, parse_constant=_reject_json_constant)
+
+
+def _parse_strict_int(val, name: str = "value") -> int:
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise ValueError(f"{name}: expected int (not bool), got {type(val).__name__}")
+    return val
+
+
+def _parse_finite_float(val, name: str = "value") -> float:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise ValueError(f"{name}: expected finite int or float, got {type(val).__name__}")
+    fval = float(val)
+    if not math.isfinite(fval):
+        raise ValueError(f"{name}: non-finite float {val!r}")
+    return fval
+
+
+def _parse_finite_arb(val, name: str = "value") -> arb:
+    if isinstance(val, bool) or not isinstance(val, (int, float, str)):
+        raise ValueError(f"{name}: expected finite numeric scalar or string, got {type(val).__name__}")
+    if isinstance(val, float) and not math.isfinite(val):
+        raise ValueError(f"{name}: non-finite float {val!r}")
+    if isinstance(val, str) and not val.strip():
+        raise ValueError(f"{name}: empty numeric string")
+    raw = str(val) if isinstance(val, float) else val
+    try:
+        res = arb(raw)
+    except Exception as exc:
+        raise ValueError(f"{name}: invalid Arb value {val!r}: {exc}") from exc
+    if not res.is_finite():
+        raise ValueError(f"{name}: non-finite Arb value {val!r}")
+    return res
+
+
+def _parse_strict_fraction(val, name: str = "value") -> Fraction:
+    if isinstance(val, bool) or not isinstance(val, (int, float, str)):
+        raise ValueError(f"{name}: expected finite rational value, got {type(val).__name__}")
+    if isinstance(val, float) and not math.isfinite(val):
+        raise ValueError(f"{name}: non-finite float {val!r}")
+    if isinstance(val, str) and not val.strip():
+        raise ValueError(f"{name}: empty numeric string")
+    try:
+        q = Fraction(val)
+    except Exception as exc:
+        raise ValueError(f"{name}: invalid Fraction value {val!r}: {exc}") from exc
+    if not math.isfinite(float(q)):
+        raise ValueError(f"{name}: non-finite Fraction value {val!r}")
+    return q
 
 
 def sha256_file(path: Path) -> str:
@@ -163,14 +224,19 @@ class CleanRoomPanels:
     def __init__(self, case_dir: Path, is_eigen: bool = False):
         self.case_dir = case_dir
         self.is_eigen = is_eigen
-        self.center = json.loads((case_dir / "center.json").read_text())
-        self.raw = json.loads((case_dir / "panels.json").read_text())
-        self.L = int(self.center["L"])
-        self.U = int(self.center["U"])
-        self.rate = int(self.center["rate"])
-        self.deg = int(self.center["degree"])
+        self.center = _loads_strict_json((case_dir / "center.json").read_text(encoding="utf-8"))
+        _require(isinstance(self.center, dict), f"{case_dir}/center.json: expected JSON object")
+        self.raw = _loads_strict_json((case_dir / "panels.json").read_text(encoding="utf-8"))
+        _require(isinstance(self.raw, list), f"{case_dir}/panels.json: expected JSON list")
+        self.L = _parse_strict_int(self.center["L"], "L")
+        self.U = _parse_strict_int(self.center["U"], "U")
+        self.rate = _parse_strict_int(self.center["rate"], "rate")
+        self.deg = _parse_strict_int(self.center["degree"], "degree")
         self.J = len(self.raw)
-        assert self.J == (self.U - self.L) * self.rate
+        _require(
+            self.J == (self.U - self.L) * self.rate,
+            f"{case_dir}: panel count {self.J} != (U-L)*rate = {(self.U - self.L) * self.rate}",
+        )
 
         self.step = arb(1) / self.rate
         self.q = self.step.exp()
@@ -179,12 +245,12 @@ class CleanRoomPanels:
 
         # Store full Arb ball coefficients for primary function (Wbar or fbar)
         self.p0_arb = [
-            [arb(c) for c in row[0]] + [arb(0)] * (self.deg + 1 - len(row[0]))
+            [_parse_finite_arb(c, "panel_p0_coeff") for c in row[0]] + [arb(0)] * (self.deg + 1 - len(row[0]))
             for row in self.raw
         ]
         # Store arb_poly midpoints for fast ODE evaluation
         self.polys_mid = [
-            [arb_poly([arb(c).mid() for c in p]) for p in row]
+            [arb_poly([_parse_finite_arb(c, "panel_coeff").mid() for c in p]) for p in row]
             for row in self.raw
         ]
         self.W_mat = arb_mat(self.p0_arb)
@@ -253,7 +319,7 @@ class CleanRoomPanels:
             j = self.J - 1
         sj = arb(self.L) + arb(j) / self.rate
         z = ((s_arb - sj).exp() - self.m) / self.h
-        coeffs = [arb(c) for c in self.raw[j][ch]]
+        coeffs = [_parse_finite_arb(c, "panel_ball_coeff") for c in self.raw[j][ch]]
         return arb_poly(coeffs)(z)
 
     def eval_K_convolution(self, s_val: float, perturb_p0_shift: arb = arb(0), use_D: bool = False) -> arb:
@@ -423,11 +489,13 @@ def K_hat_at_X(X: arb, segs: list[tuple[arb, arb, arb, arb]]) -> arb:
 
 
 def load_B_f64_and_lu(case_dir: Path):
-    md = json.loads((case_dir / "matrix_data.json").read_text())
+    md = _loads_strict_json((case_dir / "matrix_data.json").read_text(encoding="utf-8"))
+    _require(isinstance(md, dict) and isinstance(md.get("B"), list), f"{case_dir}/matrix_data.json: invalid B matrix")
     B_f64 = np.array(
-        [[math.ldexp(float(a), b) for a, b in row] for row in md["B"]],
+        [[math.ldexp(_parse_finite_float(a, "B_mantissa"), _parse_strict_int(b, "B_exponent")) for a, b in row] for row in md["B"]],
         dtype=np.float64,
     )
+    _require(bool(np.all(np.isfinite(B_f64))), f"{case_dir}/matrix_data.json: non-finite entries in B")
     lu, piv = lu_factor(B_f64)
     return B_f64, lu, piv
 
@@ -442,16 +510,16 @@ def verify_profile_cleanroom(branch: str, case_dir: Path) -> dict:
     ctx.prec = 192
     panels = CleanRoomPanels(case_dir, is_eigen=False)
     center = panels.center
-    cert = json.loads((CAP_DIR / f"{branch.lower()}_cap_certificate.json").read_text())
+    cert = _loads_strict_json((CAP_DIR / f"{branch.lower()}_cap_certificate.json").read_text(encoding="utf-8"))
 
     # 1a. Recompute cbar from panels.json
     cbar_clean = arb(-2) + (arb(4) / arb.pi()) * panels.total_integral()
-    cbar_cert = arb(center["c"])
+    cbar_cert = _parse_finite_arb(center["c"], f"{branch}.center.c")
     c_overlaps = bool(cbar_clean.overlaps(cbar_cert))
     c_diff_upper = float(abs(cbar_clean - cbar_cert).upper())
     cont_info = panels.check_continuity_and_ramp()
-    assert c_overlaps, f"{branch}: cbar clean-room does not overlap center.json['c']!"
-    assert cont_info["ramp_end_zero"], f"{branch}: ramp endpoint Wbar(U) != 0!"
+    _require(c_overlaps, f"{branch}: cbar clean-room does not overlap center.json['c']!")
+    _require(cont_info["ramp_end_zero"], f"{branch}: ramp endpoint Wbar(U) != 0!")
     print(
         f"  [1a] cbar overlap={c_overlaps}, |diff|<={c_diff_upper:.3e}, "
         f"max_knot_jump={cont_info['max_knot_jump_upper']:.3e}, ramp_end_zero={cont_info['ramp_end_zero']}"
@@ -466,10 +534,10 @@ def verify_profile_cleanroom(branch: str, case_dir: Path) -> dict:
         179.985,                             # Ramp [U - step, U]
         185.0, 220.0,                        # Right ray (s > U)
     ]
-    ve = arb(center["V_error"])
-    wn = arb(center["Wnorm"])
+    ve = _parse_finite_arb(center["V_error"], f"{branch}.center.V_error")
+    wn = _parse_finite_arb(center["Wnorm"], f"{branch}.center.Wnorm")
     abar = cbar_clean - arb(2)
-    right_Vmin = arb(center["right_Vmin"])
+    right_Vmin = _parse_finite_arb(center["right_Vmin"], f"{branch}.center.right_Vmin")
     V_checks = []
     all_V_in_encl = True
     all_V_pos = True
@@ -507,7 +575,7 @@ def verify_profile_cleanroom(branch: str, case_dir: Path) -> dict:
             "s": s_pt, "region": region, "Vbar": float(vbar.mid()),
             "V_pos": v_pos, "inside_enclosure": inside, "ratio": ratio,
         })
-    assert all_V_pos and all_V_in_encl, f"{branch}: Vbar check failed!"
+    _require(all_V_pos and all_V_in_encl, f"{branch}: Vbar check failed!")
     print(
         f"  [1b] Vbar checked at {len(sample_points)} points across all 3 regions: "
         f"all_pos={all_V_pos}, all_inside={all_V_in_encl}, max_interior_|Vbar-Vhat|/ve={max_V_ratio:.3e}"
@@ -518,7 +586,7 @@ def verify_profile_cleanroom(branch: str, case_dir: Path) -> dict:
     gl_c, gl_b, gl_a = build_rk6_tableau()
     cbar_m = cbar_clean.mid()
     abar_m = cbar_m - arb(2)
-    Pscale_m = arb(center["Pscale"]).mid()
+    Pscale_m = _parse_finite_arb(center["Pscale"], f"{branch}.center.Pscale").mid()
 
     # Integrate log(Pbar/X)' = a/V - 2 and raw ODE V G' + G = Q from s = -64 to s = 180.
     # For s <= 0, solve in exact scaled variable g = G / X: V g' + (1 + V) g = Q / X
@@ -595,12 +663,12 @@ def verify_profile_cleanroom(branch: str, case_dir: Path) -> dict:
             res_samples.append({"s": s_cur, "res_over_omega": res_w})
 
     # Right ray check at s = 185.0: Wbar = 0, G decays!
-    F_cert = float(arb(center["F"]).upper())
-    int_cert = float(arb(center["interior"]).upper())
-    pe_cert = float(arb(center["p_error"]).upper())
-    assert max_res_global < F_cert, f"{branch}: center residual {max_res_global} >= F {F_cert}"
-    assert max_res_interior < int_cert, f"{branch}: interior residual {max_res_interior} >= {int_cert}"
-    assert max_p_err < pe_cert, f"{branch}: p_error {max_p_err} >= {pe_cert}"
+    F_cert = float(_parse_finite_arb(center["F"], f"{branch}.center.F").upper())
+    int_cert = float(_parse_finite_arb(center["interior"], f"{branch}.center.interior").upper())
+    pe_cert = float(_parse_finite_arb(center["p_error"], f"{branch}.center.p_error").upper())
+    _require(max_res_global < F_cert, f"{branch}: center residual {max_res_global} >= F {F_cert}")
+    _require(max_res_interior < int_cert, f"{branch}: interior residual {max_res_interior} >= {int_cert}")
+    _require(max_p_err < pe_cert, f"{branch}: p_error {max_p_err} >= {pe_cert}")
     print(
         f"  [1c] Center residual (raw ODE, {len(res_samples)} pts): "
         f"max_global={max_res_global:.3e} < F={F_cert:.3e} (ratio={max_res_global/F_cert:.3e}), "
@@ -608,11 +676,12 @@ def verify_profile_cleanroom(branch: str, case_dir: Path) -> dict:
     )
 
     # 1d. Spot-check 6 diverse columns of M = Pi K from scratch (raw linearized ODE!)
-    mj = json.loads((case_dir / "matrix.json").read_text())
-    s_milli = mj["s_milli"]
+    mj = _loads_strict_json((case_dir / "matrix.json").read_text(encoding="utf-8"))
+    _require(isinstance(mj, dict) and isinstance(mj.get("s_milli"), list), f"{branch}/matrix.json: invalid format")
+    s_milli = [_parse_strict_int(m, "s_milli") for m in mj["s_milli"]]
     N = len(s_milli)
-    dM_emb = float(arb(mj["dM_embedded"]).upper())
-    BdM_emb = float(arb(mj["BdM_embedded"]).upper())
+    dM_emb = float(_parse_finite_arb(mj["dM_embedded"], f"{branch}.matrix.dM_embedded").upper())
+    BdM_emb = float(_parse_finite_arb(mj["BdM_embedded"], f"{branch}.matrix.BdM_embedded").upper())
     X_nodes = [(arb(m) / 1000).exp() for m in s_milli]
     om_nodes = [omega_arb(X) for X in X_nodes]
     if not (case_dir / "matrix_data.json").exists():
@@ -702,8 +771,8 @@ def verify_profile_cleanroom(branch: str, case_dir: Path) -> dict:
         ratio = max_diff / dM_emb
         max_col_diff_all = max(max_col_diff_all, max_diff)
         max_col_ratio_all = max(max_col_ratio_all, ratio)
-        assert max_diff < dM_emb, f"{branch} col {j_col}: diff {max_diff} >= dM {dM_emb}"
-        assert res_B < BdM_emb, f"{branch} col {j_col}: B_res {res_B} >= BdM {BdM_emb}"
+        _require(max_diff < dM_emb, f"{branch} col {j_col}: diff {max_diff} >= dM {dM_emb}")
+        _require(res_B < BdM_emb, f"{branch} col {j_col}: B_res {res_B} >= BdM {BdM_emb}")
         col_results.append({
             "col": j_col, "s_node": s_milli[j_col] / 1000.0,
             "max_entry_diff": max_diff, "dM_embedded": dM_emb,
@@ -761,12 +830,12 @@ def verify_eigen_cleanroom(label: str, eig_dir: Path, prof_dir: Path,
 
     # 2a. Recompute lambda_bar = (4/pi) int_R fbar ds directly from panels.json
     lam_clean = (arb(4) / arb.pi()) * eig_panels.total_integral()
-    lam_cert = arb(e_center["mu"])
+    lam_cert = _parse_finite_arb(e_center["mu"], f"{label}.center.mu")
     lam_overlaps = bool(lam_clean.overlaps(lam_cert))
     lam_diff_upper = float(abs(lam_clean - lam_cert).upper())
     cont_info = eig_panels.check_continuity_and_ramp()
-    assert lam_overlaps, f"{label}: lambda_bar does not overlap center.json['mu']!"
-    assert cont_info["ramp_end_zero"], f"{label}: ramp endpoint fbar(U) != 0!"
+    _require(lam_overlaps, f"{label}: lambda_bar does not overlap center.json['mu']!")
+    _require(cont_info["ramp_end_zero"], f"{label}: ramp endpoint fbar(U) != 0!")
     print(
         f"  [2a] lambda_bar overlap={lam_overlaps}, |diff|<={lam_diff_upper:.3e}, "
         f"max_knot_jump={cont_info['max_knot_jump_upper']:.3e}, ramp_end_zero={cont_info['ramp_end_zero']}"
@@ -783,8 +852,8 @@ def verify_eigen_cleanroom(label: str, eig_dir: Path, prof_dir: Path,
         ramp_pt,
         U_val + 5.0,
     ]
-    ue = arb(e_center["u_error"])
-    fn = arb(e_center["fn"])
+    ue = _parse_finite_arb(e_center["u_error"], f"{label}.center.u_error")
+    fn = _parse_finite_arb(e_center["fn"], f"{label}.center.fn")
     u_checks = []
     all_u_inside = True
     max_u_ratio = 0.0
@@ -818,7 +887,7 @@ def verify_eigen_cleanroom(label: str, eig_dir: Path, prof_dir: Path,
             "s": s_pt, "region": region, "ubar": float(ubar.mid()),
             "inside_enclosure": inside, "ratio": ratio,
         })
-    assert all_u_inside, f"{label}: ubar enclosure check failed!"
+    _require(all_u_inside, f"{label}: ubar enclosure check failed!")
     print(
         f"  [2b] ubar = K*fbar checked at {len(u_sample_points)} points across all 3 regions: "
         f"all_inside={all_u_inside}, max_interior_|ubar-uhat|/ue={max_u_ratio:.3e}"
@@ -827,11 +896,11 @@ def verify_eigen_cleanroom(label: str, eig_dir: Path, prof_dir: Path,
     # 2c. Solve RAW eigenpair ODEs from scratch (NO triangularization!) for center residuals
     ctx.prec = 160
     gl_c, gl_b, gl_a = build_rk6_tableau()
-    cbar_m = arb(p_center["c"]).mid()
+    cbar_m = _parse_finite_arb(p_center["c"], f"{label}.profile.c").mid()
     abar_m = cbar_m - arb(2)
-    Pscale_m = arb(p_center["Pscale"]).mid()
+    Pscale_m = _parse_finite_arb(p_center["Pscale"], f"{label}.profile.Pscale").mid()
     mubar_m = lam_clean.mid()
-    zshift_m = arb(e_center["zshift"]).mid()
+    zshift_m = _parse_finite_arb(e_center["zshift"], f"{label}.center.zshift").mid()
 
     res_check_s = [
         -60.0, -30.0, -10.0, -6.0, -3.0, -2.5, -1.5, -1.0, -0.8, -0.65, -0.625, -0.5,
@@ -910,10 +979,10 @@ def verify_eigen_cleanroom(label: str, eig_dir: Path, prof_dir: Path,
                 max_z_res = max(max_z_res, z_res)
             res_samples.append({"s": s_cur, "f_res_over_omega": f_res})
 
-    zerr_cert = float(arb(e_center["zerr"]).upper())
-    ferr_cert = float(arb(e_center["ferr"]).upper())
-    assert max_z_res < zerr_cert, f"{label}: max_z_res {max_z_res} >= zerr {zerr_cert}"
-    assert max_f_res < ferr_cert, f"{label}: max_f_res {max_f_res} >= ferr {ferr_cert}"
+    zerr_cert = float(_parse_finite_arb(e_center["zerr"], f"{label}.center.zerr").upper())
+    ferr_cert = float(_parse_finite_arb(e_center["ferr"], f"{label}.center.ferr").upper())
+    _require(max_z_res < zerr_cert, f"{label}: max_z_res {max_z_res} >= zerr {zerr_cert}")
+    _require(max_f_res < ferr_cert, f"{label}: max_f_res {max_f_res} >= ferr {ferr_cert}")
     print(
         f"  [2c] Raw eigenpair ODE residuals ({len(res_samples)} pts): "
         f"max|z-zhat|={max_z_res:.3e} < zerr={zerr_cert:.3e}, "
@@ -921,11 +990,12 @@ def verify_eigen_cleanroom(label: str, eig_dir: Path, prof_dir: Path,
     )
 
     # 2d. Spot-check 6 diverse columns of M_eig = Pi K_eig from scratch (RAW linearized ODE!)
-    mj = json.loads((eig_dir / "matrix.json").read_text())
-    s_milli = mj["s_milli"]
+    mj = _loads_strict_json((eig_dir / "matrix.json").read_text(encoding="utf-8"))
+    _require(isinstance(mj, dict) and isinstance(mj.get("s_milli"), list), f"{label}/matrix.json: invalid format")
+    s_milli = [_parse_strict_int(m, "s_milli") for m in mj["s_milli"]]
     N = len(s_milli)
-    dM_emb = float(arb(mj["dM_embedded"]).upper())
-    BdM_emb = float(arb(mj["BdM_embedded"]).upper())
+    dM_emb = float(_parse_finite_arb(mj["dM_embedded"], f"{label}.matrix.dM_embedded").upper())
+    BdM_emb = float(_parse_finite_arb(mj["BdM_embedded"], f"{label}.matrix.BdM_embedded").upper())
     X_nodes = [(arb(m) / 1000).exp() for m in s_milli]
     om_nodes = [omega_arb(X) for X in X_nodes]
     if not (eig_dir / "matrix_data.json").exists():
@@ -1015,8 +1085,8 @@ def verify_eigen_cleanroom(label: str, eig_dir: Path, prof_dir: Path,
         ratio = max_diff / dM_emb
         max_col_diff_all = max(max_col_diff_all, max_diff)
         max_col_ratio_all = max(max_col_ratio_all, ratio)
-        assert max_diff < dM_emb, f"{label} col {j_col}: diff {max_diff} >= dM {dM_emb}"
-        assert res_B < BdM_emb, f"{label} col {j_col}: B_res {res_B} >= BdM {BdM_emb}"
+        _require(max_diff < dM_emb, f"{label} col {j_col}: diff {max_diff} >= dM {dM_emb}")
+        _require(res_B < BdM_emb, f"{label} col {j_col}: B_res {res_B} >= BdM {BdM_emb}")
         col_results.append({
             "col": j_col, "s_node": s_milli[j_col] / 1000.0,
             "max_entry_diff": max_diff, "dM_embedded": dM_emb,
@@ -1031,17 +1101,18 @@ def verify_eigen_cleanroom(label: str, eig_dir: Path, prof_dir: Path,
     # Extra clean-room check for B3_1: verify cellwise slope bound Vs_error directly!
     b3_slope_audit = None
     if label == "B3_1_eig":
-        cert_doc = json.loads(cert_file.read_text())
-        vs_err_cert = arb(cert_doc["tail_checks"]["profile_slope"]["Vs_error"])
+        cert_doc = _loads_strict_json(cert_file.read_text(encoding="utf-8"))
+        vs_err_cert = _parse_finite_arb(cert_doc["tail_checks"]["profile_slope"]["Vs_error"], "B3_1.Vs_error")
         # Independently check |Vbar'(s) - Vhat'(s)| via clean-room central difference of Vbar
         slope_pts = [-2.0, -0.80, -0.625, -0.45, 0.25, 3.0]
         h_fd = arb("1e-9")
         max_vs_diff = 0.0
+        p_c_val = _parse_finite_arb(p_center["c"], "B3_1.profile.c")
         for sp in slope_pts:
             # Central diff of clean-room Vbar (using Vhat already verified to 1e-31,
             # plus exact derivative of Vhat polynomial compared with 2-point clean-room K*Wbar!)
-            v_plus = arb(p_center["c"]) + prof_panels.eval_K_convolution(sp + 1e-7)
-            v_minus = arb(p_center["c"]) + prof_panels.eval_K_convolution(sp - 1e-7)
+            v_plus = p_c_val + prof_panels.eval_K_convolution(sp + 1e-7)
+            v_minus = p_c_val + prof_panels.eval_K_convolution(sp - 1e-7)
             vprime_clean = (v_plus - v_minus) / arb("2e-7")
             # Evaluate stored Vhat'(s) = (m + h z)/h * dVhat/dz
             j_idx = int(math.floor((sp - prof_panels.L) * prof_panels.rate))
@@ -1051,7 +1122,7 @@ def verify_eigen_cleanroom(label: str, eig_dir: Path, prof_dir: Path,
             vprime_hat = ((prof_panels.m + prof_panels.h * z_pt) / prof_panels.h) * dVdz
             diff_vs = float(abs(vprime_clean - vprime_hat).upper())
             max_vs_diff = max(max_vs_diff, diff_vs)
-        assert max_vs_diff < float(vs_err_cert.lower())
+        _require(max_vs_diff < float(vs_err_cert.lower()), f"B3_1 slope audit failed: {max_vs_diff} >= {float(vs_err_cert.lower())}")
         b3_slope_audit = {
             "points_checked": slope_pts,
             "max_Vprime_diff": max_vs_diff,
@@ -1102,93 +1173,109 @@ def verify_all_certificates_arb_50dps() -> dict:
     be = arb(1) / arb(4)
     L_norm = (be / arb(2)).gamma() / arb.pi().sqrt() / ((arb(1) + be) / arb(2)).gamma()
 
-    b1_prof_cert = json.loads(B1_CERT_PATH.read_text())
+    b1_prof_cert = _loads_strict_json(B1_CERT_PATH.read_text(encoding="utf-8"))
     b1_sha_match = True
 
     certs = {
-        "B2": json.loads((CAP_DIR / "b2_cap_certificate.json").read_text()),
-        "B3": json.loads((CAP_DIR / "b3_cap_certificate.json").read_text()),
-        "B1_eig": json.loads((CAP_DIR / "b1_eigen_cap_certificate.json").read_text()),
-        "B2_1_eig": json.loads((CAP_DIR / "b2_1_eigen_cap_certificate.json").read_text()),
-        "B2_2_eig": json.loads((CAP_DIR / "b2_2_eigen_cap_certificate.json").read_text()),
-        "B3_1_eig": json.loads((CAP_DIR / "b3_1_eigen_cap_certificate.json").read_text()),
+        "B2": _loads_strict_json((CAP_DIR / "b2_cap_certificate.json").read_text(encoding="utf-8")),
+        "B3": _loads_strict_json((CAP_DIR / "b3_cap_certificate.json").read_text(encoding="utf-8")),
+        "B1_eig": _loads_strict_json((CAP_DIR / "b1_eigen_cap_certificate.json").read_text(encoding="utf-8")),
+        "B2_1_eig": _loads_strict_json((CAP_DIR / "b2_1_eigen_cap_certificate.json").read_text(encoding="utf-8")),
+        "B2_2_eig": _loads_strict_json((CAP_DIR / "b2_2_eigen_cap_certificate.json").read_text(encoding="utf-8")),
+        "B3_1_eig": _loads_strict_json((CAP_DIR / "b3_1_eigen_cap_certificate.json").read_text(encoding="utf-8")),
     }
     centers = {
-        "B2": json.loads((CAP_DIR / "b2" / "center.json").read_text()),
-        "B3": json.loads((CAP_DIR / "b3" / "center.json").read_text()),
-        "B1_eig": json.loads((CAP_DIR / "eigen_b1" / "center.json").read_text()),
-        "B2_1_eig": json.loads((CAP_DIR / "eigen_b2_1" / "center.json").read_text()),
-        "B2_2_eig": json.loads((CAP_DIR / "eigen_b2_2" / "center.json").read_text()),
-        "B3_1_eig": json.loads((CAP_DIR / "eigen_b3_1" / "center.json").read_text()),
+        "B2": _loads_strict_json((CAP_DIR / "b2" / "center.json").read_text(encoding="utf-8")),
+        "B3": _loads_strict_json((CAP_DIR / "b3" / "center.json").read_text(encoding="utf-8")),
+        "B1_eig": _loads_strict_json((CAP_DIR / "eigen_b1" / "center.json").read_text(encoding="utf-8")),
+        "B2_1_eig": _loads_strict_json((CAP_DIR / "eigen_b2_1" / "center.json").read_text(encoding="utf-8")),
+        "B2_2_eig": _loads_strict_json((CAP_DIR / "eigen_b2_2" / "center.json").read_text(encoding="utf-8")),
+        "B3_1_eig": _loads_strict_json((CAP_DIR / "eigen_b3_1" / "center.json").read_text(encoding="utf-8")),
     }
 
     summary = {}
     for name, cdoc in certs.items():
-        Y0 = arb(cdoc["Y0"]).upper()
-        Z0 = arb(cdoc["Z0"]).upper()
-        Z1_comp_sum = sum(arb(v).upper() for v in cdoc["Z1_components"].values())
+        _require(isinstance(cdoc, dict), f"{name}: certificate must be a JSON object")
+        Y0 = _parse_finite_arb(cdoc["Y0"], f"{name}.Y0").upper()
+        Z0 = _parse_finite_arb(cdoc["Z0"], f"{name}.Z0").upper()
+        z1_components = cdoc["Z1_components"]
+        _require(isinstance(z1_components, dict), f"{name}: Z1_components must be a dict")
+        Z1_comp_sum = sum(
+            _parse_finite_arb(v, f"{name}.Z1_components.{k}").upper()
+            for k, v in z1_components.items()
+        )
         Z1_calc = Z0 + Z1_comp_sum
-        Z1_rep = arb(cdoc["Z1_total"]).upper()
-        assert Z1_rep >= Z1_calc - arb("1e-45"), f"{name}: Z1_total < Z0 + sum(components)"
+        Z1_rep = _parse_finite_arb(cdoc["Z1_total"], f"{name}.Z1_total").upper()
+        _require(bool(Z1_rep >= Z1_calc - arb("1e-45")), f"{name}: Z1_total < Z0 + sum(components)")
         Z1_eff = max(Z1_calc, Z1_rep)
-        Z2 = arb(cdoc["Z2"]).upper()
-        r0 = arb(cdoc["r0"])
-        r_star = arb(cdoc["r_star"])
-        z2_rad = arb(cdoc.get("Z2_validated_radius", cdoc["r_star"]))
+        Z2 = _parse_finite_arb(cdoc["Z2"], f"{name}.Z2").upper()
+        r0 = _parse_finite_arb(cdoc["r0"], f"{name}.r0")
+        r_star = _parse_finite_arb(cdoc["r_star"], f"{name}.r_star")
+        z2_rad = _parse_finite_arb(cdoc.get("Z2_validated_radius", cdoc["r_star"]), f"{name}.Z2_validated_radius")
 
         p_r0 = Y0 + (Z1_eff - arb(1)) * r0 + Z2 * r0 * r0
         p_rs = Y0 + (Z1_eff - arb(1)) * r_star + Z2 * r_star * r_star
         c_r0 = Z1_eff + Z2 * r0
         c_rs = Z1_eff + Z2 * r_star
 
-        assert arb(0) < r0 <= r_star, f"{name}: r0/r_star ordering failed"
+        _require(bool(arb(0) < r0 <= r_star), f"{name}: r0/r_star ordering failed")
         if "Z2_validated_radius" in cdoc:
-            assert r_star <= z2_rad, f"{name}: r_star > Z2_validated_radius"
-        assert Z1_eff < arb(1), f"{name}: Z1 >= 1"
-        assert p_r0 < arb(0), f"{name}: p(r0) >= 0"
-        assert p_rs < arb(0), f"{name}: p(r_star) >= 0"
-        assert c_r0 < arb(1), f"{name}: contraction(r0) >= 1"
-        assert c_rs < arb(1), f"{name}: contraction(r_star) >= 1"
+            _require(bool(r_star <= z2_rad), f"{name}: r_star > Z2_validated_radius")
+        _require(bool(Z1_eff < arb(1)), f"{name}: Z1 >= 1")
+        _require(bool(p_r0 < arb(0)), f"{name}: p(r0) >= 0")
+        _require(bool(p_rs < arb(0)), f"{name}: p(r_star) >= 0")
+        _require(bool(c_r0 < arb(1)), f"{name}: contraction(r0) >= 1")
+        _require(bool(c_rs < arb(1)), f"{name}: contraction(r_star) >= 1")
         # Check exported upper bounds are genuinely outward-rounded
-        assert p_r0 <= arb(cdoc["p_r0_upper"]), f"{name}: p_r0 > reported p_r0_upper"
-        assert p_rs <= arb(cdoc["p_r_star_upper"]), f"{name}: p_rs > reported p_r_star_upper"
-        assert c_r0 <= arb(cdoc["contraction_upper"]), f"{name}: c_r0 > reported contraction_upper"
-        assert c_rs <= arb(cdoc["contraction_r_star_upper"]), f"{name}: c_rs > reported contraction_r_star_upper"
+        _require(bool(p_r0 <= _parse_finite_arb(cdoc["p_r0_upper"], f"{name}.p_r0_upper")), f"{name}: p_r0 > reported p_r0_upper")
+        _require(bool(p_rs <= _parse_finite_arb(cdoc["p_r_star_upper"], f"{name}.p_r_star_upper")), f"{name}: p_rs > reported p_r_star_upper")
+        _require(bool(c_r0 <= _parse_finite_arb(cdoc["contraction_upper"], f"{name}.contraction_upper")), f"{name}: c_r0 > reported contraction_upper")
+        _require(bool(c_rs <= _parse_finite_arb(cdoc["contraction_r_star_upper"], f"{name}.contraction_r_star_upper")), f"{name}: c_rs > reported contraction_r_star_upper")
 
         # Check interval enclosure consistency with center +/- half_width
         is_eig = name.endswith("_eig")
         if is_eig:
-            mu_bar = arb(centers[name]["mu"])
+            mu_bar = _parse_finite_arb(centers[name]["mu"], f"{name}.center.mu")
             if "moment_weight" in cdoc:
-                mw = arb(cdoc["moment_weight"])
+                mw = _parse_finite_arb(cdoc["moment_weight"], f"{name}.moment_weight")
                 hw = r0 / mw
             else:
                 hw = L_norm * r0
-            encl_lo = arb(cdoc["lambda_real_enclosure"][0])
-            encl_hi = arb(cdoc["lambda_real_enclosure"][1])
-            assert encl_lo < mu_bar - hw and mu_bar + hw < encl_hi, f"{name}: lambda enclosure too tight!"
+            _require(isinstance(cdoc["lambda_real_enclosure"], list) and len(cdoc["lambda_real_enclosure"]) == 2, f"{name}: invalid lambda_real_enclosure")
+            encl_lo = _parse_finite_arb(cdoc["lambda_real_enclosure"][0], f"{name}.lambda_real_enclosure[0]")
+            encl_hi = _parse_finite_arb(cdoc["lambda_real_enclosure"][1], f"{name}.lambda_real_enclosure[1]")
+            _require(bool(encl_lo < mu_bar - hw and mu_bar + hw < encl_hi), f"{name}: lambda enclosure too tight!")
         else:
-            c_bar = arb(centers[name]["c"])
+            c_bar = _parse_finite_arb(centers[name]["c"], f"{name}.center.c")
             hw = L_norm * r0
-            encl_lo = arb(cdoc["c_enclosure"][0])
-            encl_hi = arb(cdoc["c_enclosure"][1])
-            assert encl_lo < c_bar - hw and c_bar + hw < encl_hi, f"{name}: c enclosure too tight!"
+            _require(isinstance(cdoc["c_enclosure"], list) and len(cdoc["c_enclosure"]) == 2, f"{name}: invalid c_enclosure")
+            encl_lo = _parse_finite_arb(cdoc["c_enclosure"][0], f"{name}.c_enclosure[0]")
+            encl_hi = _parse_finite_arb(cdoc["c_enclosure"][1], f"{name}.c_enclosure[1]")
+            _require(bool(encl_lo < c_bar - hw and c_bar + hw < encl_hi), f"{name}: c enclosure too tight!")
 
         # Check localized weight exact rational sum <= 1 if present
         weight_check = None
         if "layers" in cdoc:
             # B3 profile: floor 0.15, layers in percent
-            tot_frac = Fraction(15, 100) + sum(Fraction(h, 100) for _, _, h in cdoc["layers"])
-            assert tot_frac == Fraction(1, 1), f"{name}: B3 weight sum {tot_frac} != 1"
-            assert all(l < r and h > 0 for l, r, h in cdoc["layers"])
-            weight_check = {"floor": "0.15", "num_layers": len(cdoc["layers"]), "exact_sum": str(tot_frac)}
+            layers_norm = [
+                (_parse_strict_int(l, f"{name}.layer.l"), _parse_strict_int(r, f"{name}.layer.r"), _parse_strict_int(h, f"{name}.layer.h"))
+                for l, r, h in cdoc["layers"]
+            ]
+            tot_frac = Fraction(15, 100) + sum(Fraction(h, 100) for _, _, h in layers_norm)
+            _require(tot_frac == Fraction(1, 1), f"{name}: B3 weight sum {tot_frac} != 1")
+            _require(all(l < r and h > 0 for l, r, h in layers_norm), f"{name}: invalid B3 layer bounds")
+            weight_check = {"floor": "0.15", "num_layers": len(layers_norm), "exact_sum": str(tot_frac)}
         elif "weight_layers" in cdoc:
             # B2_2 eigenpair: floor 0.02, 49 layers of height 2 percent
-            fl_frac = Fraction(cdoc["weight_floor"])
-            tot_frac = fl_frac + sum(Fraction(h, 100) for _, _, h in cdoc["weight_layers"])
-            assert tot_frac == Fraction(1, 1), f"{name}: B2_2 weight sum {tot_frac} != 1"
-            assert all(l < r and h > 0 for l, r, h in cdoc["weight_layers"])
-            weight_check = {"floor": cdoc["weight_floor"], "num_layers": len(cdoc["weight_layers"]), "exact_sum": str(tot_frac)}
+            fl_frac = _parse_strict_fraction(cdoc["weight_floor"], f"{name}.weight_floor")
+            wlayers_norm = [
+                (_parse_strict_int(l, f"{name}.wlayer.l"), _parse_strict_int(r, f"{name}.wlayer.r"), _parse_strict_int(h, f"{name}.wlayer.h"))
+                for l, r, h in cdoc["weight_layers"]
+            ]
+            tot_frac = fl_frac + sum(Fraction(h, 100) for _, _, h in wlayers_norm)
+            _require(tot_frac == Fraction(1, 1), f"{name}: B2_2 weight sum {tot_frac} != 1")
+            _require(all(l < r and h > 0 for l, r, h in wlayers_norm), f"{name}: invalid B2_2 layer bounds")
+            weight_check = {"floor": cdoc["weight_floor"], "num_layers": len(wlayers_norm), "exact_sum": str(tot_frac)}
 
         summary[name] = {
             "Z1_eff_upper": Z1_eff.str(16),
@@ -1217,12 +1304,12 @@ def verify_all_certificates_arb_50dps() -> dict:
     ]
     for ename, pcert, plabel in link_pairs:
         ecert = certs[ename]
-        pr_eig = arb(ecert["profile_r0"])
-        r0_prof = arb(pcert["r0"])
-        ok_rad = (Fraction(ecert["profile_r0"]) >= Fraction(pcert["r0"]))
+        pr_eig = _parse_finite_arb(ecert["profile_r0"], f"{ename}.profile_r0")
+        r0_prof = _parse_finite_arb(pcert["r0"], f"{plabel}.r0")
+        ok_rad = (_parse_strict_fraction(ecert["profile_r0"], f"{ename}.profile_r0") >= _parse_strict_fraction(pcert["r0"], f"{plabel}.r0"))
         ok_c = (ecert["profile_c_enclosure"] == pcert["c_enclosure"])
-        assert ok_rad, f"{ename}: profile_r0 {pr_eig} < {plabel} r0 {r0_prof}!"
-        assert ok_c, f"{ename}: profile_c_enclosure mismatch with {plabel}!"
+        _require(ok_rad, f"{ename}: profile_r0 {pr_eig} < {plabel} r0 {r0_prof}!")
+        _require(ok_c, f"{ename}: profile_c_enclosure mismatch with {plabel}!")
         linkage[ename] = {
             "profile_source": plabel,
             "eigen_profile_r0": ecert["profile_r0"],
@@ -1236,10 +1323,10 @@ def verify_all_certificates_arb_50dps() -> dict:
     sym_results = {}
     for ename in ("B1_eig", "B2_1_eig", "B2_2_eig", "B3_1_eig"):
         ecert = certs[ename]
-        lam_lo = arb(ecert["lambda_real_enclosure"][0])
-        lam_hi = arb(ecert["lambda_real_enclosure"][1])
-        c_lo = arb(ecert["profile_c_enclosure"][0])
-        c_hi = arb(ecert["profile_c_enclosure"][1])
+        lam_lo = _parse_finite_arb(ecert["lambda_real_enclosure"][0], f"{ename}.lambda_real_enclosure[0]")
+        lam_hi = _parse_finite_arb(ecert["lambda_real_enclosure"][1], f"{ename}.lambda_real_enclosure[1]")
+        c_lo = _parse_finite_arb(ecert["profile_c_enclosure"][0], f"{ename}.profile_c_enclosure[0]")
+        c_hi = _parse_finite_arb(ecert["profile_c_enclosure"][1], f"{ename}.profile_c_enclosure[1]")
         # Exact endpoint interval arithmetic (avoids 30-bit Arb mag_t radius rounding)
         mode_intervals = {
             "0": (arb(0), arb(0)),
@@ -1257,26 +1344,35 @@ def verify_all_certificates_arb_50dps() -> dict:
                 gap_lo = (m_lo - lam_hi).lower()
             else:
                 gap_lo = arb(0)
-            rep_gap = arb(ecert["symmetry_gap_lower"][mname])
-            assert gap_lo > arb(0), f"{ename}: overlaps symmetry mode {mname}!"
-            assert gap_lo > rep_gap, f"{ename} mode {mname}: gap {gap_lo} <= reported {rep_gap}"
+            rep_gap = _parse_finite_arb(ecert["symmetry_gap_lower"][mname], f"{ename}.symmetry_gap_lower[{mname}]")
+            _require(bool(gap_lo > arb(0)), f"{ename}: overlaps symmetry mode {mname}!")
+            _require(bool(gap_lo > rep_gap), f"{ename} mode {mname}: gap {gap_lo} <= reported {rep_gap}")
             gaps[mname] = float(gap_lo)
             min_gap = gap_lo if min_gap is None else min(min_gap, gap_lo)
         sym_results[ename] = {"gaps_lower": gaps, "min_gap_lower": float(min_gap)}
         print(f"  [SYMMETRY {ename:8s}] min_gap={float(min_gap):.6f} > 0 (all 5 modes excluded)")
 
     # Strict disjointness of B2_1 and B2_2
-    b2_1_lo = arb(certs["B2_1_eig"]["lambda_real_enclosure"][0])
-    b2_2_hi = arb(certs["B2_2_eig"]["lambda_real_enclosure"][1])
+    b2_1_lo = _parse_finite_arb(certs["B2_1_eig"]["lambda_real_enclosure"][0], "B2_1_eig.lambda_real_enclosure[0]")
+    b2_2_hi = _parse_finite_arb(certs["B2_2_eig"]["lambda_real_enclosure"][1], "B2_2_eig.lambda_real_enclosure[1]")
     b2_gap = (b2_1_lo - b2_2_hi).lower()
-    assert b2_gap > arb("0.347"), f"B2_1 / B2_2 gap {b2_gap} <= 0.347!"
+    _require(bool(b2_gap > arb("0.347")), f"B2_1 / B2_2 gap {b2_gap} <= 0.347!")
     print(f"  [DISJOINT B2_1 vs B2_2] gap >= {b2_gap.str(16)} > 0.347166 (OK)")
 
     # Strict disjointness of B1, B2, B3 profile c intervals
-    c1 = arb(b1_prof_cert["c_enclosure"][0]).union(arb(b1_prof_cert["c_enclosure"][1]))
-    c2 = arb(certs["B2"]["c_enclosure"][0]).union(arb(certs["B2"]["c_enclosure"][1]))
-    c3 = arb(certs["B3"]["c_enclosure"][0]).union(arb(certs["B3"]["c_enclosure"][1]))
-    assert (c1 - c2).abs_lower() > arb("0.16") and (c2 - c3).abs_lower() > arb("0.075")
+    c1 = _parse_finite_arb(b1_prof_cert["c_enclosure"][0], "B1.c_lo").union(
+        _parse_finite_arb(b1_prof_cert["c_enclosure"][1], "B1.c_hi")
+    )
+    c2 = _parse_finite_arb(certs["B2"]["c_enclosure"][0], "B2.c_lo").union(
+        _parse_finite_arb(certs["B2"]["c_enclosure"][1], "B2.c_hi")
+    )
+    c3 = _parse_finite_arb(certs["B3"]["c_enclosure"][0], "B3.c_lo").union(
+        _parse_finite_arb(certs["B3"]["c_enclosure"][1], "B3.c_hi")
+    )
+    _require(
+        bool((c1 - c2).abs_lower() > arb("0.16") and (c2 - c3).abs_lower() > arb("0.075")),
+        "B1/B2/B3 profile c intervals not strictly disjoint with expected margins",
+    )
 
     return {
         "b1_bundled_present": b1_sha_match,
@@ -1292,13 +1388,20 @@ def verify_all_certificates_arb_50dps() -> dict:
 # 4. Negative Controls & Integrity Audit
 # ---------------------------------------------------------------------------
 
-def run_verifier_subproc(flag: str, cert_dict: dict) -> tuple[int, str]:
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
-        json.dump(cert_dict, tf)
+def _python_subproc_flags() -> list[str]:
+    return ["-B", "-O"] if not __debug__ else ["-B"]
+
+
+def run_verifier_subproc(flag: str, cert_payload) -> tuple[int, str]:
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
+        if isinstance(cert_payload, str):
+            tf.write(cert_payload)
+        else:
+            json.dump(cert_payload, tf)
         tpath = Path(tf.name)
     try:
         proc = subprocess.run(
-            [sys.executable, str(VERIFIER_SCRIPT), flag, str(tpath)],
+            [sys.executable, *_python_subproc_flags(), str(VERIFIER_SCRIPT), flag, str(tpath)],
             capture_output=True, text=True, check=False,
         )
         return proc.returncode, proc.stdout + proc.stderr
@@ -1307,12 +1410,12 @@ def run_verifier_subproc(flag: str, cert_dict: dict) -> tuple[int, str]:
 
 
 def run_negative_controls_and_integrity() -> dict:
-    print("\n=== [4. NEGATIVE CONTROLS (>= 8) & INTEGRITY AUDIT] ===", flush=True)
+    print("\n=== [4. NEGATIVE CONTROLS (>= 12) & INTEGRITY AUDIT] ===", flush=True)
     ctx.dps = 50
     neg_results = []
 
     def record(name: str, rejected: bool, detail: str):
-        assert rejected, f"Negative control FAILED to reject: {name}"
+        _require(bool(rejected), f"Negative control FAILED to reject: {name}")
         neg_results.append({"control": name, "rejected": True, "detail": detail})
         print(f"  [NEG PASS] {name}: REJECTED ({detail})")
 
@@ -1322,10 +1425,10 @@ def run_negative_controls_and_integrity() -> dict:
     cbar_pert = arb(-2) + (arb(4) / arb.pi()) * (
         b2_panels.total_integral() + shift * (arb(1) + arb(b2_panels.U - b2_panels.L))
     )
-    cbar_ref = arb(b2_panels.center["c"])
+    cbar_ref = _parse_finite_arb(b2_panels.center["c"], "b2.center.c")
     v_pert = cbar_pert + b2_panels.eval_K_convolution(-0.65, perturb_p0_shift=shift)
     vhat = b2_panels.eval_channel_ball(arb("-0.65"), 2)
-    ve = arb(b2_panels.center["V_error"])
+    ve = _parse_finite_arb(b2_panels.center["V_error"], "b2.center.V_error")
     rej1 = (not cbar_pert.overlaps(cbar_ref)) and (abs(v_pert - vhat) > ve)
     record("NEG-1 B2 profile center Wbar +1e-10 perturbation", rej1,
            f"|cbar_pert-cbar|={float(abs(cbar_pert-cbar_ref).upper()):.3e}, |V_pert-Vhat|/ve={float(abs(v_pert-vhat).upper()/ve.lower()):.3e}")
@@ -1335,10 +1438,10 @@ def run_negative_controls_and_integrity() -> dict:
     lam_pert = (arb(4) / arb.pi()) * (
         e3_panels.total_integral() + shift * (arb(1) + arb(e3_panels.U - e3_panels.L))
     )
-    lam_ref = arb(e3_panels.center["mu"])
+    lam_ref = _parse_finite_arb(e3_panels.center["mu"], "eigen_b3_1.center.mu")
     u_pert = e3_panels.eval_K_convolution(-0.65, perturb_p0_shift=shift)
     uhat = e3_panels.eval_channel_ball(arb("-0.65"), 2)
-    ue = arb(e3_panels.center["u_error"])
+    ue = _parse_finite_arb(e3_panels.center["u_error"], "eigen_b3_1.center.u_error")
     rej2 = (not lam_pert.overlaps(lam_ref)) and (abs(u_pert - uhat) > ue)
     record("NEG-2 B3_1 eigenpair center fbar +1e-10 perturbation", rej2,
            f"|lam_pert-lam|={float(abs(lam_pert-lam_ref).upper()):.3e}, |u_pert-uhat|/ue={float(abs(u_pert-uhat).upper()/ue.lower()):.3e}")
@@ -1352,24 +1455,33 @@ def run_negative_controls_and_integrity() -> dict:
         lu1, piv1 = lu_factor(B_pert)
         ej = np.zeros(B_f64.shape[0]); ej[400] = 1.0
         diff_M = float(np.max(np.abs(lu_solve((lu0, piv0), ej) - lu_solve((lu1, piv1), ej))))
-        dM_e1 = float(arb(json.loads((CAP_DIR / "eigen_b1" / "matrix.json").read_text())["dM_embedded"]).upper())
+        dM_e1 = float(
+            _parse_finite_arb(
+                _loads_strict_json((CAP_DIR / "eigen_b1" / "matrix.json").read_text(encoding="utf-8"))["dM_embedded"],
+                "eigen_b1.dM_embedded",
+            ).upper()
+        )
         record("NEG-3 B1_eig matrix B entry +1e-5 perturbation", diff_M > dM_e1,
                f"max|dM_implied|={diff_M:.3e} >> dM_embedded={dM_e1:.3e}")
     else:
         print("  [NEG-3 SKIPPED] eigen_b1/matrix_data.json absent (run cap/prove_all.sh to rebuild)")
 
     # NEG-4: Understate profile_r0 on B2_1_eig and B3_1_eig below certified branch r0!
-    b2_cert = json.loads((CAP_DIR / "b2_cap_certificate.json").read_text())
-    b3_cert = json.loads((CAP_DIR / "b3_cap_certificate.json").read_text())
-    e21_cert = json.loads((CAP_DIR / "b2_1_eigen_cap_certificate.json").read_text())
-    e31_cert = json.loads((CAP_DIR / "b3_1_eigen_cap_certificate.json").read_text())
-    rej4 = (arb("1.0e-12") < arb(b2_cert["r0"])) and (arb("6.0e-11") < arb(b3_cert["r0"]))
+    b2_cert = _loads_strict_json((CAP_DIR / "b2_cap_certificate.json").read_text(encoding="utf-8"))
+    b3_cert = _loads_strict_json((CAP_DIR / "b3_cap_certificate.json").read_text(encoding="utf-8"))
+    e21_cert = _loads_strict_json((CAP_DIR / "b2_1_eigen_cap_certificate.json").read_text(encoding="utf-8"))
+    e31_cert = _loads_strict_json((CAP_DIR / "b3_1_eigen_cap_certificate.json").read_text(encoding="utf-8"))
+    rej4 = (arb("1.0e-12") < _parse_finite_arb(b2_cert["r0"], "b2.r0")) and (
+        arb("6.0e-11") < _parse_finite_arb(b3_cert["r0"], "b3.r0")
+    )
     record("NEG-4 Understated profile_r0 (B2_1: 1.0e-12, B3_1: 6.0e-11)", rej4,
            "Both strictly below certified branch r0 values")
 
     # NEG-5: Shift B2_2 lambda to overlap symmetry mode c - 2 -> symmetry check rejects!
-    e22_cert = json.loads((CAP_DIR / "b2_2_eigen_cap_certificate.json").read_text())
-    c2_ball = arb(b2_cert["c_enclosure"][0]).union(arb(b2_cert["c_enclosure"][1]))
+    e22_cert = _loads_strict_json((CAP_DIR / "b2_2_eigen_cap_certificate.json").read_text(encoding="utf-8"))
+    c2_ball = _parse_finite_arb(b2_cert["c_enclosure"][0], "b2.c_lo").union(
+        _parse_finite_arb(b2_cert["c_enclosure"][1], "b2.c_hi")
+    )
     lam_sym_bad = arb("0.28676").union(arb("0.28677"))
     gap_bad = (lam_sym_bad - (c2_ball - arb(2))).abs_lower()
     record("NEG-5 B2_2 eigenvalue overlapping symmetry mode c-2", bool(gap_bad == arb(0)),
@@ -1400,20 +1512,95 @@ def run_negative_controls_and_integrity() -> dict:
     # NEG-9: Perturb B2_2 localized weight layer height so alpha > 1 -> rejected!
     bad_layers = copy.deepcopy(e22_cert["weight_layers"])
     bad_layers[0][2] += 1  # pushes sum from 1.00 to 1.01
-    bad_sum = Fraction(e22_cert["weight_floor"]) + sum(Fraction(h, 100) for _, _, h in bad_layers)
+    bad_sum = _parse_strict_fraction(e22_cert["weight_floor"], "weight_floor") + sum(
+        Fraction(_parse_strict_int(h, "layer_h"), 100) for _, _, h in bad_layers
+    )
     record("NEG-9 B2_2 localized weight sum > 1", bad_sum > Fraction(1, 1),
            f"perturbed exact alpha sum = {bad_sum} > 1")
 
+    # NEG-10: Strict JSON parsing rejects NaN, Infinity, -Infinity (direct + subprocess)
+    json_rejected = True
+    for bad_tok in ('{"Y0": NaN}', '{"Y0": Infinity}', '{"Y0": -Infinity}'):
+        try:
+            _loads_strict_json(bad_tok)
+            json_rejected = False
+        except ValueError:
+            pass
+    rc10_nan, _ = run_verifier_subproc("--branch-cap", '{"branch": "B2", "Y0": NaN}')
+    rc10_inf, _ = run_verifier_subproc("--branch-cap", '{"branch": "B2", "Y0": Infinity}')
+    record(
+        "NEG-10 Strict JSON rejects NaN/Infinity/-Infinity",
+        json_rejected and rc10_nan != 0 and rc10_inf != 0,
+        f"local_reject={json_rejected}, verifier_rc=(nan:{rc10_nan}, inf:{rc10_inf})",
+    )
+
+    # NEG-11: Strict numeric validation rejects bool in numeric fields (direct + subprocess)
+    bool_checks_rejected = True
+    for fn in (
+        lambda: _parse_strict_int(True, "L"),
+        lambda: _parse_finite_float(False, "a"),
+        lambda: _parse_finite_arb(True, "Y0"),
+        lambda: _parse_strict_fraction(True, "r0"),
+    ):
+        try:
+            fn()
+            bool_checks_rejected = False
+        except ValueError:
+            pass
+    bad_bool_b2 = copy.deepcopy(b2_cert)
+    bad_bool_b2["Y0"] = True
+    rc11, _ = run_verifier_subproc("--branch-cap", bad_bool_b2)
+    record(
+        "NEG-11 Numeric validators reject bool values",
+        bool_checks_rejected and rc11 != 0,
+        f"local_reject={bool_checks_rejected}, verifier_rc={rc11}",
+    )
+
+    # NEG-12: Strict numeric validation rejects NaN/Infinity scalars (direct + subprocess)
+    nonfin_rejected = True
+    for fn in (
+        lambda: _parse_finite_float(float("nan"), "x"),
+        lambda: _parse_finite_float(float("inf"), "x"),
+        lambda: _parse_finite_arb(float("nan"), "Y0"),
+        lambda: _parse_finite_arb("inf", "Z2"),
+        lambda: _parse_strict_fraction(float("inf"), "r0"),
+    ):
+        try:
+            fn()
+            nonfin_rejected = False
+        except ValueError:
+            pass
+    bad_inf_inv = copy.deepcopy(b2_cert)
+    bad_inf_inv["domain_invariants"]["inf_V_lower"] = "inf"
+    rc12, _ = run_verifier_subproc("--branch-cap", bad_inf_inv)
+    record(
+        "NEG-12 Numeric validators reject NaN/Infinity scalars",
+        nonfin_rejected and rc12 != 0,
+        f"local_reject={nonfin_rejected}, verifier_rc={rc12}",
+    )
+
+    # NEG-13: Corrupted check fails loudly via _require even under python3 -O
+    req_raised = False
+    try:
+        _require(False, "corrupted expected check under -O")
+    except ValueError:
+        req_raised = True
+    record(
+        "NEG-13 _require(False) raises ValueError under -O",
+        req_raised,
+        f"__debug__={__debug__}, raised=ValueError",
+    )
+
     # Integrity Audit: Verifier SHA-256 + run verify_certificates.py on all 6 certs + self-test
     sha_v = sha256_file(VERIFIER_SCRIPT)
-    assert sha_v == EXPECTED_SHA_VERIFIER, f"verify_certificates.py SHA mismatch: {sha_v}"
+    _require(sha_v == EXPECTED_SHA_VERIFIER, f"verify_certificates.py SHA mismatch: {sha_v}")
 
     # Run official verify_certificates.py --self-test and all 6 certificates
     st_proc = subprocess.run(
-        [sys.executable, str(VERIFIER_SCRIPT), "--self-test"],
+        [sys.executable, *_python_subproc_flags(), str(VERIFIER_SCRIPT), "--self-test"],
         capture_output=True, text=True, check=False,
     )
-    assert st_proc.returncode == 0, f"verify_certificates.py --self-test failed: {st_proc.stdout}"
+    _require(st_proc.returncode == 0, f"verify_certificates.py --self-test failed: {st_proc.stdout}")
 
     verifier_runs = {}
     cert_specs = [
@@ -1426,10 +1613,10 @@ def run_negative_controls_and_integrity() -> dict:
     ]
     for label, flag, cpath in cert_specs:
         proc = subprocess.run(
-            [sys.executable, str(VERIFIER_SCRIPT), flag, str(cpath)],
+            [sys.executable, *_python_subproc_flags(), str(VERIFIER_SCRIPT), flag, str(cpath)],
             capture_output=True, text=True, check=False,
         )
-        assert proc.returncode == 0, f"verify_certificates.py failed on {label}: {proc.stdout}"
+        _require(proc.returncode == 0, f"verify_certificates.py failed on {label}: {proc.stdout}")
         verifier_runs[label] = {"returncode": proc.returncode, "passed": True}
     print("  [INTEGRITY] verify_certificates.py SHA-256 MATCH, 6/6 verifier PASS, self-test PASS")
 

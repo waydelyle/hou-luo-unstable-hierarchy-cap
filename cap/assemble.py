@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 os.environ.update(OMP_NUM_THREADS='4',OPENBLAS_NUM_THREADS='4',PYTHONDONTWRITEBYTECODE='1')
 ROOT=Path(__file__).resolve().parent
 VERIFIER=ROOT.parent/'verification/verify_certificates.py'
-SHA='caab29c79a78d8341ad22d9bb68fd1c62bee80a84202a2feb0e517b3cd961bdd'
+SHA='97c1b4c3e416b91126241d2e1bf7f64f0038f2d087ce31aa3cffef1ab3dedf68'
 def guard():
     if not VERIFIER.exists() or hashlib.sha256(VERIFIER.read_bytes()).hexdigest()!=SHA:
         raise RuntimeError('Unexpected verifier SHA256')

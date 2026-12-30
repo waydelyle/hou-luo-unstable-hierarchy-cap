@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.0",
+  "description": "Derived intermediate linear-operator matrices intentionally omitted from git storage due to size and fully regenerable from the shipped sources via cap/prove_all.sh; SHA-256 digests match cap/SHA256SUMS.derived.",
+  "inputs": [
+    {
+      "path": "cap/b2/matrix_data.json",
+      "sha256": "7ded49f6c20165bda42860c29d16df1217a44ad228d1236e444d20f2fcd28d61",
+      "reason": "Large derived intermediate matrix for B2 profile CAP; omitted from repository archive by design and verified by cap/checks.py when regenerated on disk.",
+      "regeneration_command": "cd cap && ./prove_all.sh"
+    },
+    {
+      "path": "cap/b3/matrix_data.json",
+      "sha256": "1a4c977c54d3f043ab3f9bb54e1dde03031558a802ae03a3c69fc3129c8ac6fd",
+      "reason": "Large derived intermediate matrix for B3 profile CAP; omitted from repository archive by design and verified by cap/checks.py when regenerated on disk.",
+      "regeneration_command": "cd cap && ./prove_all.sh"
+    },
+    {
+      "path": "cap/eigen_b1/matrix_data.json",
+      "sha256": "ba42a58ab1b2bb58f0e06b3b867f37e917d4f0e675e1be35ef68a3e8cd3ac56b",
+      "reason": "Large derived intermediate matrix for B1 eigenpair CAP; omitted from repository archive by design and verified by cap/checks.py when regenerated on disk.",
+      "regeneration_command": "cd cap && ./prove_all.sh"
+    },
+    {
+      "path": "cap/eigen_b2_1/matrix_data.json",
+      "sha256": "0eca667e6b6bb50ac9c1266430318729f57645ed500f1961c9c0d4c1b3a6ab7f",
+      "reason": "Large derived intermediate matrix for B2 mode-1 eigenpair CAP; omitted from repository archive by design and verified by cap/checks.py when regenerated on disk.",
+      "regeneration_command": "cd cap && ./prove_all.sh"
+    },
+    {
+      "path": "cap/eigen_b2_2/matrix_data.json",
+      "sha256": "39e97eb3d13cfff424162d1dc41254393a9045a178ef92c44dd2a106e848f697",
+      "reason": "Large derived intermediate matrix for B2 mode-2 eigenpair CAP; omitted from repository archive by design and verified by cap/checks.py when regenerated on disk.",
+      "regeneration_command": "cd cap && ./prove_all.sh"
+    },
+    {
+      "path": "cap/eigen_b3_1/matrix_data.json",
+      "sha256": "fb557fceeaff4aeb809dc019a697416a47a94885df1398b8f403a0a94e3bb4ea",
+      "reason": "Large derived intermediate matrix for B3 mode-1 eigenpair CAP; omitted from repository archive by design and verified by cap/checks.py when regenerated on disk.",
+      "regeneration_command": "cd cap && ./prove_all.sh"
+    }
+  ]
+}
